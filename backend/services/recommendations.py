@@ -2,19 +2,24 @@
 
 from fastapi import HTTPException
 
-from ..catalog import destinations, places
+from ..catalog import places
+from ..destination_catalog import Catalog
 from ..models import Place
 from ..schemas.recommendations import Recommendation, RecommendationRequest, RecommendationResponse
 from .accepted_context import read_context
 
 
 def get_candidates(request: RecommendationRequest) -> list[Place]:
-    # Temporary stub: select places from the sample catalog.
-    if request.tripworld_region_id not in {item.id for item in destinations}:
+    # Validate real destination IDs before selecting the temporary sample pool.
+    with Catalog() as catalog:
+        destination = catalog.get_destination(request.tripworld_region_id)
+    if destination is None:
         raise HTTPException(status_code=422, detail="Unknown destination")
     visited = set(request.visited_place_ids)
     if visited.difference(item.id for item in places):
         raise HTTPException(status_code=422, detail="Unknown past place")
+    if request.tripworld_region_id not in {item.tripworld_region_id for item in places}:
+        raise HTTPException(status_code=503, detail="Recommendations are not available for this destination yet.")
     return [item for item in places
             if item.tripworld_region_id == request.tripworld_region_id
             and item.id not in visited]
@@ -48,8 +53,8 @@ def build_recommendations(candidates: list[Place], visited_place_ids: list[str])
     def explanation(place: Place) -> str:
         past = past_by_category.get(place.category)
         if past and place.category:
-            return f"You visited {past.name}. Both places are in the {place.category.lower()} category."
-        return f"A different kind of stop to explore in {place.locality or 'this destination'}."
+            return f"Sample result: you visited {past.name}. Both places are in the {place.category.lower()} category."
+        return f"Sample result: a different kind of stop to explore in {place.locality or 'this destination'}."
 
     return RecommendationResponse(results=[
         Recommendation(**item.model_dump(), rank=rank, explanation=explanation(item))
