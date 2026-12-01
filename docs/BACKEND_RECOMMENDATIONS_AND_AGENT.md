@@ -1,55 +1,23 @@
-# Backend recommendations and agent integration
+# Backend recommendations and itinerary generation
 
-The website gets ranked places from FastAPI. The feedback agent sits above that same recommendation service: it interprets likes and dislikes with Gemini, then asks the service for an updated list. The initial implementation uses the existing sample catalog. Connecting the trained recommender is a separate serving integration.
+The website gets ranked places from FastAPI. The agent interprets pending likes/dislikes only after an explicit **Generate itinerary** or **Update itinerary** action. Candidate retrieval and ranking remain fixture-backed (`stub-v1`); connecting the trained model is separate work. This produces a place list, not routes, distances, dates, free-text plans, or day-by-day schedules.
 
-The workflow produces a list of places. The **Build itinerary** dialog does not collect dates, durations, free-text constraints, or routes. It does not calculate distances or generate a day-by-day schedule.
+## User policy
 
-## Current code and intended boundaries
+- **Build itinerary** only opens the dialog. Like, Dislike, and Undo edit pending preferences locally. They never call Gemini or change the accepted recommendations.
+- The primary dialog action is **Generate itinerary**, then **Update itinerary** after the first success. **Close** is separate. No automatic Gemini mutation retries are allowed.
+- Generation submits cumulative pending votes. Only success replaces the accepted context/results together. Failure preserves the last successful results and pending edits; **Retry** explicitly resubmits the failed payload.
+- Pan/zoom and dialog/editor visibility preserve pending votes and accepted adjustments. Votes for temporarily invisible places remain saved; accepted dislikes remain excluded in every viewport.
+- Changing the destination ID or selected visited-ID set starts a new session immediately. Opening the editor, selecting equivalent objects, and reordering the same visited IDs do not reset feedback. **Find places** explicitly starts fresh; **Back to results** resumes the unchanged session. **Search whole destination** resets bounds only.
+- Old-session responses and older viewport responses cannot replace the current list. Results, sidebar ranks, and map markers share one result source.
 
-| Responsibility | Existing code | Backend integration |
-| --- | --- | --- |
-| HTTP request parsing and responses | `backend/routes/recommendations.py`, `backend/schemas/recommendations.py` | Keep routes thin; delegate candidate selection and formatting to `backend/services/recommendations.py`. |
-| Sample places and destination lookup | `backend/catalog.py` | Continue using fixtures until production catalog serving is ready. |
-| Stage 1 retrieval | `ml/retrieval/` | A future serving adapter retrieves destination candidates for the supplied visit history. |
-| User and locality features | `ml/features/`, `ml/ranking/features.py` | A future serving adapter assembles the request's features using the same transformations as training. |
-| Stage 2 trained ranking | `ml/ranking/inference.py` | Call reusable model inference through an adapter, not a shell subprocess or notebook. |
-| Saved models | `backend/artifacts/` | Load trusted model artifacts once at service startup when real serving is enabled. |
-| SHAP explanations | Modeling/notebook work | Compute real per-candidate contributions in the ML serving adapter; never substitute fixture explanations for SHAP. |
-| Feedback interpretation | New `backend/services/agent.py` | Call Gemini with validated votes and trusted category metadata; validate its structured adjustments. |
-| Feedback HTTP contract | New `backend/routes/agent.py`, `backend/schemas/agent.py` | Validate request state, delegate interpretation and ranking, return updated recommendations. |
+## Shared recommendation service (#13)
 
-The `ml/` package remains the home of model algorithms, feature transformations, training, and reusable numerical inference. `backend/` owns HTTP, lifecycle/configuration, adapters, and request orchestration. Do not copy model-training code into route handlers. The model itself is an artifact, not the agent or a FastAPI endpoint.
+`get_candidates(request)` centrally validates the destination and history and returns the **full destination pool**, excluding visited places without applying bounds or the ten-result limit. This is the single destination lookup boundary that PR #16 can later replace with SQLite IDs. Do not copy SQLite integration into this stack.
 
-```mermaid
-flowchart TB
-    FE[Next.js UI] --> PROXY[Next.js API proxies]
-    PROXY --> REC[POST /recommendations]
-    PROXY --> AGENT[POST /agent/feedback]
-    REC --> SERVICE[Shared recommendation service]
-    AGENT --> INTERPRETER[Gemini feedback interpreter]
-    INTERPRETER --> ADJUST[Validated category adjustments]
-    ADJUST --> SERVICE
-    SERVICE --> STUB[Current adapter: sample catalog and stable ordering]
-    SERVICE -. future adapter .-> RETRIEVAL[Stage 1 retrieval and feature assembly]
-    RETRIEVAL --> RANKER[Stage 2 numerical inference in ml/ranking]
-    ARTIFACTS[Trusted artifacts and prepared data] --> RANKER
-    RANKER --> SCORES[Scores and explanation evidence]
-    SCORES --> SERVICE
-```
+`rank_candidates(pool, votes, weights, liked_positions)` applies trusted accepted category adjustments, excludes accepted dislikes and preserves liked positions where possible. Ties keep catalog order. Rank the full pool before viewport filtering so returning to a viewport preserves accepted ranking effects. `filter_viewport` then applies bounds (including antimeridian behavior); apply the ten-result limit and contiguous display ranks last. Never invent replacement places when the pool is exhausted.
 
-## Shared recommendation service
-
-Expose the full eligible pool before applying the display limit. A pool of four places cannot provide a fifth replacement. Return fewer places when alternatives run out; never invent or borrow locations from another destination.
-
-The first extraction preserves existing `/recommendations` behavior: destination and visited-ID validation, exclusion of visited places, optional viewport bounds, original catalog ordering, explanation strings, response fields, and the ten-result limit.
-
-The service responsibilities are:
-
-1. `get_candidates(request)`: validate identity and scope and return eligible catalog records.
-2. `build_recommendations(candidates, visited_place_ids)`: attach contiguous display ranks and grounded explanations to an already ordered list.
-3. `recommend(request)`: select the current source's best candidates, limit to ten, and build the existing response.
-
-With real serving, candidate retrieval and scoring go behind this boundary. Keep filtering, ranking, and the final top-ten cutoff distinct; the agent needs candidates beyond those currently displayed.
+`build_recommendations` retains fixture explanations and the response's model version. Routes remain thin; the backend owns orchestration and the `ml/` package owns numerical inference/training.
 
 ### Where the real model connects later
 
@@ -67,132 +35,83 @@ The current model has no feedback-training loop. Session category adjustments in
 
 Model packages, feature data, indexes, and system libraries must be included in the serving environment before enabling that adapter. Render currently installs only `backend/requirements.txt`; committing a joblib file alone does not make inference available. The stub/agent release must not load the heavy ML stack or require Gold exports.
 
-## User flow and request mapping
+## API and accepted context (#14)
 
-| User action | Browser request to Next.js | Request to FastAPI | Gemini call |
-| --- | --- | --- | --- |
-| Search destination | `GET /api/destinations/search?q=...` | `GET /destinations/search?q=...` | None |
-| Search previous visits | `GET /api/places/search?q=...` | `GET /places/search?q=...` | None |
-| Find places | `POST /api/recommendations` | `POST /recommendations` | None |
-| Pan/zoom during browsing | `POST /api/recommendations` with bounds | `POST /recommendations` | None |
-| Open Build itinerary | None; show the current successful list | None | None |
-| Like, dislike, clear vote, or retry feedback | `POST /api/agent/feedback` | `POST /agent/feedback` | One interpretation call when votes exist |
-| Close dialog | None | None | None |
+`POST /recommendations` retains destination/history/bounds and accepts optional `session_id` and `accepted_context`. A token-free browse needs no signing key or Gemini key. A contextual browse verifies the token and reuses its accepted adjustments without calling Gemini.
 
-### Initial search and browsing
-
-```mermaid
-sequenceDiagram
-    actor User
-    participant UI as Next.js UI
-    participant Proxy as Next.js routes
-    participant API as FastAPI
-    participant Service as Recommendation service
-    User->>UI: Search destination and past places
-    UI->>Proxy: GET /api/destinations/search and /api/places/search
-    Proxy->>API: GET /destinations/search and /places/search
-    API-->>UI: Catalog records and pagination offsets via proxy
-    User->>UI: Find places
-    UI->>Proxy: POST /api/recommendations
-    Proxy->>API: POST /recommendations
-    API->>Service: recommend(destination, history, optional bounds)
-    Service-->>API: Up to ten ranked places
-    API-->>UI: RecommendationResponse via proxy
-    UI->>UI: Render sidebar and matching map pins
-    User->>UI: Pan or zoom while browsing
-    UI->>Proxy: POST /api/recommendations with updated bounds
-    Proxy->>API: POST /recommendations
-    API-->>UI: Updated places via proxy
-```
-
-Existing recommendation request:
+`POST /agent/feedback` remains the explicit generation endpoint. It accepts:
 
 ```json
 {
-  "tripworld_region_id": "demo-kyoto",
-  "visited_place_ids": ["a1-mamas", "a1-golf"]
-}
-```
-
-Optional `bounds` narrows the selected destination. It is a map viewport filter, not distance tracking.
-
-### Dialog feedback
-
-```mermaid
-sequenceDiagram
-    actor User
-    participant UI as Dialog and shared UI state
-    participant Proxy as Next.js /api/agent/feedback
-    participant API as FastAPI /agent/feedback
-    participant Service as Recommendation service
-    participant Gemini
-    User->>UI: Open Build itinerary
-    UI->>UI: Snapshot successful recommendations and request scope
-    User->>UI: Like or dislike a location
-    UI->>Proxy: Current IDs, original request, accumulated votes
-    Proxy->>API: Forward JSON
-    API->>Service: Get and validate eligible candidate pool
-    API->>Gemini: Votes and trusted location/category context
-    Gemini-->>API: Structured category adjustments
-    API->>API: Validate categories, finite weights, bounds
-    API->>Service: Rank eligible places using session adjustments
-    Service->>Service: Exclude dislikes and preserve liked positions
-    Service-->>API: Grounded updated list and change summary
-    API-->>UI: Response via proxy
-    UI->>UI: Update dialog, sidebar, and pins together
-    User->>UI: Done
-    UI->>UI: Close dialog; preserve successful results
-```
-
-New request contract:
-
-```json
-{
+  "session_id": "browser-generated-session-id",
   "tripworld_region_id": "demo-kyoto",
   "visited_place_ids": ["a1-mamas", "a1-golf"],
   "current_place_ids": ["a1-kyocera", "demo-market", "demo-garden", "a1-weekenders"],
-  "feedback": [
-    {"place_id": "demo-market", "vote": "like"},
-    {"place_id": "a1-kyocera", "vote": "dislike"}
-  ]
+  "feedback": [{"place_id": "a1-kyocera", "vote": "dislike"}]
 }
 ```
 
-Send all active votes on every request. A cleared vote is omitted. Previously disliked IDs may no longer be in `current_place_ids`; validate them against the eligible pool for the same scope. Reject duplicate votes, duplicate current IDs, wrong destinations, visited places, and out-of-scope IDs. No client-provided metadata or model score is trusted.
+Bounds and an earlier `accepted_context` may also be supplied. Validate all current IDs and votes against the full destination/history pool, including IDs outside the viewport. Reject duplicates, foreign/visited IDs, and invalid votes before invoking Gemini. Use trusted catalog names/categories. Validate provider weights as finite values in [-1, 1], with exactly the observed categories and no duplicates. Up to 100 votes and ten current IDs are accepted. Clearing every vote explicitly generates a base context without a Gemini call because there is no feedback to interpret.
 
-Return the existing `results` and `model_version`, plus `added_place_ids`, `removed_place_ids`, and `update_summary`. The frontend uses those IDs for New badges. `model_version` identifies the candidate/ranking source, not the Gemini model.
+Return existing `results`, `model_version`, `added_place_ids`, `removed_place_ids`, `update_summary`, plus **accepted_context**. Generation uses the same ranked/filtering service as browsing.
 
-For fixture ranking, recompute a stable base ordering on each request, apply bounded category preferences, exclude explicit dislikes, and reserve liked locations in their current positions where possible. Compact positions if the shorter list cannot retain an old index. Do not compound previous adjusted ranks on retries. Clearing the last vote restores the base ordering without invoking Gemini, because there is no feedback to interpret.
+### Signed token
 
-### Error and retry behavior
+Use a versioned HMAC-SHA256 token signed with server-only `ITINERARY_SIGNING_KEY` (at least 32 UTF-8 bytes), distinct from `GEMINI_API_KEY`. Configure the same key on all backend workers; retaining it across restarts preserves tokens. Missing configuration fails generation/contextual browsing with 503, without a provider call. Never expose it as a Next.js public variable or commit/log its value.
+
+The token contains the session ID, destination ID, normalized visited-ID set, accepted votes, category weights, liked positions and expiry (24 hours). The signature covers the complete payload. It is **not encrypted** and is not an authentication credential; store no sensitive data in it. The frontend holds it in memory and treats it as opaque. The backend verifies signature in constant time, schema/version/expiry, matching session/trip, candidate eligibility and category/position consistency. Never accept unsigned client weights or scores. Bounds are deliberately outside the token scope so it works across viewports.
+
+Invalid, expired, mismatched or obsolete contexts return a clear 409 instead of silently reverting to unadjusted results. The user can explicitly regenerate to obtain a fresh token. Generation failure leaves the previous accepted token unchanged. Stateless signatures prevent tampering, not replay of an earlier valid token within its session; frontend session/request guards prevent stale asynchronous responses from becoming current. Tokens are not durable user storage.
+
+## Request flows
+
+| Action | Backend request | Gemini |
+| --- | --- | --- |
+| Search catalog / Find places | Search endpoints / token-free recommendations | None |
+| Open dialog / vote / undo / close / open unchanged editor | None | None |
+| Generate / Update / manual Retry | `/agent/feedback` with pending votes | One call when votes exist |
+| Pan/zoom / Search whole destination | `/recommendations` with accepted token, if any | None |
+| Change trip / fresh search | Discard old session/token, browse fresh | None |
 
 ```mermaid
-flowchart LR
-    V[Vote] --> R[Feedback request]
-    R --> OK{Valid provider response?}
-    OK -- Yes --> APPLY[Replace shared successful results]
-    OK -- No --> KEEP[Keep current list and pending votes]
-    KEEP --> ERROR[Show error and Retry in dialog]
-    ERROR --> R
+sequenceDiagram
+    actor User
+    participant UI
+    participant API as FastAPI
+    participant Service as Shared recommendation service
+    participant Gemini
+    User->>UI: Open dialog and edit pending votes
+    UI->>UI: Preserve accepted itinerary
+    User->>UI: Generate / Update itinerary
+    UI->>API: Session, trip, cumulative votes and current IDs
+    API->>Service: Validate full eligible pool
+    API->>Gemini: Votes with trusted category metadata
+    Gemini-->>API: Structured adjustments
+    API->>API: Validate weights and sign accepted context
+    API->>Service: Rank full pool, filter viewport, limit to ten
+    API-->>UI: Updated results and accepted token
+    UI->>UI: Atomically accept token/results
+    User->>UI: Pan or zoom
+    UI->>API: New bounds and accepted token
+    API->>API: Verify token and trip scope
+    API->>Service: Reuse accepted ranking, then filter viewport
+    API-->>UI: Updated viewport results (no Gemini call)
 ```
 
-No deterministic replacement for Gemini is provided when interpretation fails. Missing configuration, quota exhaustion, invalid provider output, and provider timeout return useful HTTP errors. Preserve existing recommendations and allow explicit retry; disable automatic mutation retries. If a single candidate pool is exhausted after valid feedback, a shorter successful response is expected, not an invented venue or provider fallback.
+## Frontend ownership (#15)
 
-The existing Next.js proxy has a ten-second timeout. Keep Gemini's total timeout below it, and distinguish provider unavailability from invalid user requests. Request validation is 422; malformed provider output is 502; unavailable configuration/provider is 503; provider timeout is 504. Do not put API keys in browser environment variables or log full histories.
+Keep session identity, pending votes/names, accepted context and viewport request state separate. Normalize destination/history IDs to compare selections. Lift votes out of the dialog so editor/dialog unmounts do not lose them. Generation has an immediate in-flight guard and manual Retry; controls are disabled while it is pending. Closing the dialog does not cancel or clear accepted state. Capture the session identity for generation and ignore success/errors after that session is replaced.
 
-## UI integration and result ownership
+Key recommendation queries by the entire request, including session, token and bounds. Cancel stale requests using the supplied AbortSignal; keep successful results only for the same session and accepted token, and reject old-request data. A successful generation seeds that exact query with its results so the sidebar/dialog/map switch together. Viewport failures preserve the last accepted list. Keep dialog content stable by blocking map interactions while the modal is open.
 
-Use the existing app palette and root theme tokens. Add the Build itinerary button above the ranked list and a shadcn Dialog containing the place cards and feedback controls. Reuse Button and ScrollArea; add Dialog, ToggleGroup, Badge, and Alert. The dialog has a fixed header/footer and a scrollable list, accessible title/description, focus restoration, and a mobile layout that stays within the viewport.
+Undo remains available for accepted dislikes no longer present in the list. Out-of-viewport pending votes have visible labels so users can clear them. An empty list is a valid state; generation/undo remain reachable. The dialog uses wrapping labels and min-width containment so Undo, Close and Generate/Update fit at 390px and smaller widths. Maintain focus trapping/restoration, keyboard rating navigation, scrolling and theme support.
 
-Keep browsing query state distinct from feedback state. `useRecommendations` retains old results during failed viewport fetches; it must not overwrite an accepted agent result. Store a refinement snapshot keyed by the complete original request (including bounds), with successful results, pending votes, and the last submitted payload. Prefer it for rendering after a successful feedback response. Ignore late mutation responses whose request scope was reset.
+## Errors and validation
 
-While the dialog is open, freeze the browsing scope and do not issue viewport refreshes. Reopening it retains successful refinements. Editing the trip, searching the whole destination, or panning after closing starts a new browsing scope and clears the old refinement. Selection falls back to the first remaining place when the selected place is removed. Empty lists remain valid and must still permit reopening the dialog to clear previous votes.
+Request validation is 422; invalid context is 409; malformed Gemini output is 502; missing configuration/provider unavailability is 503; timeout is 504. Keep the existing eight-second total Gemini timeout below the proxy's ten-second timeout. Do not provide a fabricated provider fallback or automatic Gemini retries. In particular, a quota/authentication failure is not permission to keep retrying.
 
-## Implementation and review order
+Focused checks cover local-only voting/undo/opening, explicit real generation, viewport ranking/exclusions, editor/session preservation and resets, invisible votes, stale sessions/viewports, failure/manual retry, empty recovery, token tampering/expiry/scope, and mobile containment. Run backend tests, frontend tests, TypeScript/build and targeted browser QA.
 
-1. Architecture documentation: this map of responsibilities and request flows.
-2. Shared stub service: behavior-preserving extraction and contract coverage.
-3. Feedback backend: schemas, Gemini adapter, ranking adjustments, endpoint, and mocked-provider tests.
-4. Dialog and frontend wiring: shadcn components, proxy, mutation state, shared result ownership, and responsive flow checks.
+## Local stack workflow
 
-Real ML serving, accounts/database persistence, chat, live research, scheduling, and geographic planning remain outside this stack. Review the original Stage 3 PRD as background; the narrower feedback-only scope above governs this implementation.
+Update #12 documentation → #13 service boundaries → #14 generation/context → #15 UI and verification on their relevant local branches. Do not push or merge during implementation. Reconcile #16's real destination IDs only after this stack is finished and merged. Trained-model serving, SQLite catalog integration, accounts, database persistence, chat and scheduling remain outside this work.
