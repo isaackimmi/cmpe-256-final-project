@@ -34,7 +34,7 @@ class BackendContractTests(unittest.TestCase):
             with self.subTest(longitude=longitude):
                 # Send numeric literals so the overflowing exponent reaches the JSON parser.
                 payload = (
-                    '{"tripworld_region_id":"demo-kyoto","visited_place_ids":["demo-park"],'
+                    '{"tripworld_region_id":"Q35765","visited_place_ids":["demo-park"],'
                     '"bounds":{"south":30,"north":39,"east":140,"west":' + longitude + '}}'
                 )
                 response = self.client.post(

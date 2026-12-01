@@ -12,7 +12,7 @@ class FeedbackTests(TestCase):
         self.signing = patch.dict("os.environ", {"ITINERARY_SIGNING_KEY": "test-signing-key-with-at-least-32-bytes"})
         self.signing.start()
         self.addCleanup(self.signing.stop)
-        self.payload = dict(session_id="test-session", tripworld_region_id="demo-kyoto", visited_place_ids=["a1-mamas"],
+        self.payload = dict(session_id="test-session", tripworld_region_id="Q35765", visited_place_ids=["a1-mamas"],
                             current_place_ids=["a1-kyocera", "demo-market", "demo-garden", "a1-weekenders"],
                             feedback=[dict(place_id="demo-market", vote="like"),
                                       dict(place_id="a1-kyocera", vote="dislike")])

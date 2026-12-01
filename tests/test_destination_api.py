@@ -102,6 +102,24 @@ class DestinationAPITests(unittest.TestCase):
         self.assertIn('not available',unavailable.json()['detail'])
         self.assertEqual(self.client.post('/recommendations',json=dict(body,visited_place_ids=['invalid'])).status_code,422)
 
+    @patch("backend.services.agent.interpret")
+    def test_feedback_uses_real_destination_validation_before_provider(self, provider):
+        body = {'session_id': 'catalog-integration', 'visited_place_ids': ['a1-mamas'],
+                'current_place_ids': [], 'feedback': []}
+        for region, status in [('demo-kyoto', 422), ('Q-does-not-exist', 422), ('Q100', 503)]:
+            with self.subTest(region=region):
+                response = self.client.post('/agent/feedback', json=dict(body, tripworld_region_id=region))
+                self.assertEqual(response.status_code, status, response.text)
+        provider.assert_not_called()
+
+    def test_london_search_selection_is_a_recommendation_destination(self):
+        destination = self.client.get('/destinations/search', params={'q': 'London United Kingdom'}).json()['items'][0]
+        response = self.client.post('/recommendations', json={
+            'tripworld_region_id': destination['id'], 'visited_place_ids': ['a1-mamas']})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json()['results']), 4)
+        self.assertTrue(all(row['tripworld_region_id'] == destination['id'] for row in response.json()['results']))
+
 
 class DestinationStartupTests(unittest.TestCase):
     def test_missing_artifact_fails_startup_with_clear_path(self):

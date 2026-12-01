@@ -87,7 +87,9 @@ integration is ready; unknown destination IDs return 422. No real model inferenc
 is introduced by the destination-catalog integration. For viewport searches, add a `bounds` object with numeric `west`,
 `south`, `east`, and `north` fields. Bounds narrow the selected destination.
 
-`POST /feedback` is optional for this milestone and deferred.
+`POST /agent/feedback` handles explicit Generate/Update itinerary actions.
+Browsing reuses accepted feedback without calling Gemini; see the
+[feedback contract](docs/BACKEND_RECOMMENDATIONS_AND_AGENT.md).
 
 ### Frontend file naming
 
