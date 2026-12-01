@@ -1,23 +1,58 @@
-# Backend recommendations and itinerary generation
+# Backend recommendations and agent integration
 
-The website gets ranked places from FastAPI. The agent interprets pending likes/dislikes only after an explicit **Generate itinerary** or **Update itinerary** action. Candidate retrieval and ranking remain fixture-backed (`stub-v1`); connecting the trained model is separate work. This produces a place list, not routes, distances, dates, free-text plans, or day-by-day schedules.
+The website gets ranked places from FastAPI. The feedback agent sits above the same recommendation service. Votes are pending local preferences; only an explicit **Generate itinerary / Update itinerary** action submits them for interpretation. Browsing reuses the last accepted adjustments without calling Gemini. The initial implementation uses the existing sample catalog; real model serving is a separate integration.
 
-## User policy
+This document defines the required behavior for PRs #13–#15, rather than claiming every part is already implemented. It supersedes the earlier vote-triggered Gemini calls and viewport-triggered feedback resets.
 
-- **Build itinerary** only opens the dialog. Like, Dislike, and Undo edit pending preferences locally. They never call Gemini or change the accepted recommendations.
-- The primary dialog action is **Generate itinerary**, then **Update itinerary** after the first success. **Close** is separate. No automatic Gemini mutation retries are allowed.
-- Generation submits cumulative pending votes. Only success replaces the accepted context/results together. Failure preserves the last successful results and pending edits; **Retry** explicitly resubmits the failed payload.
-- Pan/zoom and dialog/editor visibility preserve pending votes and accepted adjustments. Votes for temporarily invisible places remain saved; accepted dislikes remain excluded in every viewport.
-- Changing the destination ID or selected visited-ID set starts a new session immediately. Opening the editor, selecting equivalent objects, and reordering the same visited IDs do not reset feedback. **Find places** explicitly starts fresh; **Back to results** resumes the unchanged session. **Search whole destination** resets bounds only.
-- Old-session responses and older viewport responses cannot replace the current list. Results, sidebar ranks, and map markers share one result source.
+The workflow produces a list of places. The **Build itinerary** dialog does not collect dates, durations, free-text constraints, or routes. It does not calculate distances or generate a day-by-day schedule.
 
-## Shared recommendation service (#13)
+## Current code and intended boundaries
 
-`get_candidates(request)` centrally validates the destination and history and returns the **full destination pool**, excluding visited places without applying bounds or the ten-result limit. This is the single destination lookup boundary that PR #16 can later replace with SQLite IDs. Do not copy SQLite integration into this stack.
+| Responsibility | Existing code | Backend integration |
+| --- | --- | --- |
+| HTTP request parsing and responses | `backend/routes/recommendations.py`, `backend/schemas/recommendations.py` | Keep routes thin; delegate candidate selection and formatting to `backend/services/recommendations.py`. |
+| Sample places and destination lookup | `backend/catalog.py` | Continue using fixtures until production catalog serving is ready. |
+| Stage 1 retrieval | `ml/retrieval/` | A future serving adapter retrieves destination candidates for the supplied visit history. |
+| User and locality features | `ml/features/`, `ml/ranking/features.py` | A future serving adapter assembles the request's features using the same transformations as training. |
+| Stage 2 trained ranking | `ml/ranking/inference.py` | Call reusable model inference through an adapter, not a shell subprocess or notebook. |
+| Saved models | `backend/artifacts/` | Load trusted model artifacts once at service startup when real serving is enabled. |
+| SHAP explanations | Modeling/notebook work | Compute real per-candidate contributions in the ML serving adapter; never substitute fixture explanations for SHAP. |
+| Feedback interpretation | New `backend/services/agent.py` | Call Gemini only for explicit generation/retry with votes; validate and retain accepted adjustments. |
+| Feedback HTTP contract | New `backend/routes/agent.py`, `backend/schemas/agent.py` | Validate session identity/full-pool votes; return results and reusable, session-bound accepted adjustment context. |
 
-`rank_candidates(pool, votes, weights, liked_positions)` applies trusted accepted category adjustments, excludes accepted dislikes and preserves liked positions where possible. Ties keep catalog order. Rank the full pool before viewport filtering so returning to a viewport preserves accepted ranking effects. `filter_viewport` then applies bounds (including antimeridian behavior); apply the ten-result limit and contiguous display ranks last. Never invent replacement places when the pool is exhausted.
+The `ml/` package remains the home of model algorithms, feature transformations, training, and reusable numerical inference. `backend/` owns HTTP, lifecycle/configuration, adapters, and request orchestration. Do not copy model-training code into route handlers. The model itself is an artifact, not the agent or a FastAPI endpoint.
 
-`build_recommendations` retains fixture explanations and the response's model version. Routes remain thin; the backend owns orchestration and the `ml/` package owns numerical inference/training.
+```mermaid
+flowchart TB
+    FE[Next.js UI] --> PROXY[Next.js API proxies]
+    PROXY --> REC[POST /recommendations: search or viewport refresh]
+    PROXY --> GEN[POST /agent/feedback: explicit Generate or Update]
+    REC --> CONTEXT[Validate and reuse accepted context]
+    CONTEXT --> SERVICE[Shared recommendation service]
+    GEN --> INTERPRETER[Gemini: only when votes require interpretation]
+    INTERPRETER --> ADJUST[Validated session-bound adjustments]
+    ADJUST --> SERVICE
+    SERVICE --> STUB[Current adapter: full sample candidate pool]
+    SERVICE -. future adapter .-> RETRIEVAL[Request-specific Stage 1 retrieval and features]
+    RETRIEVAL --> RANKER[Stage 2 inference in ml/ranking]
+    ARTIFACTS[Trusted artifacts and prepared data] --> RANKER
+    RANKER --> SCORES[Base scores and explanation evidence]
+    SCORES --> SERVICE
+    SERVICE --> VIEW[Apply accepted feedback, then bounds and top-ten display]
+```
+
+## Shared recommendation service
+
+Expose the full destination/session candidate pool before viewport filtering or the display limit. Validate votes against this trusted pool, including places temporarily outside the viewport. A pool of four places cannot provide a fifth replacement. Return fewer places when alternatives run out; never invent or borrow locations from another destination.
+
+The service retains destination/visited-ID validation, visited-place exclusions, optional viewport bounds, stable base ordering, grounded explanations, response fields, and the ten-result display limit. Its boundaries are:
+
+1. `get_candidates(request)`: validate destination/history identity and return the full trusted session pool, independent of current bounds.
+2. Apply accepted adjustments to base scores/order; exclude accepted dislikes and preserve eligible liked places in the session ordering where possible.
+3. Filter the adjusted pool to viewport bounds, apply the display limit, and use `build_recommendations(...)` to attach contiguous ranks and explanations.
+4. `recommend(request)`: orchestrate initial/browsing requests with validated accepted context when present. It never invokes Gemini.
+
+Pending local votes do not alter accepted ranking until generation succeeds. Keep base scoring, accepted feedback, viewport filtering, and the final cutoff separate. The feedback service needs candidates beyond those currently displayed.
 
 ### Where the real model connects later
 
@@ -34,6 +69,182 @@ The UI instead sends a destination region and selected past-place IDs. Connectin
 The current model has no feedback-training loop. Session category adjustments initially modify base candidate ordering; they do not retrain LightGBM. On the real adapter, calibrate feedback weights against the model score scale rather than adding arbitrary fixture offsets to raw model scores. Keep the original model contributions separate from session adjustments in explanations.
 
 Model packages, feature data, indexes, and system libraries must be included in the serving environment before enabling that adapter. Render currently installs only `backend/requirements.txt`; committing a joblib file alone does not make inference available. The stub/agent release must not load the heavy ML stack or require Gold exports.
+
+## User flow and request mapping
+
+| User action | Browser / FastAPI request | Session effect | Gemini call |
+| --- | --- | --- | --- |
+| Search destination or previous places | Existing catalog proxies/endpoints | Typing/filtering alone does not reset feedback | None |
+| Find places / explicit fresh recommendation search | `POST /api/recommendations` → `POST /recommendations` | New session; clear votes and accepted adjustments even when IDs are unchanged | None |
+| Pan/zoom or Search whole destination | `POST /recommendations` via proxy with bounds and accepted context | Viewport changes only; preserve feedback | None |
+| Open/close/reopen Build itinerary | Local dialog state | Preserve pending votes, accepted context, and results | None |
+| Like, dislike, or undo | Local draft state only | Update pending votes; accepted ranking stays active | None |
+| Generate / Update itinerary | `POST /api/agent/feedback` → `POST /agent/feedback` | Accept new context/results only on success | One interpretation call when votes exist |
+| Manual Retry after failed generation | Resubmit the failed generation snapshot if its session is still current | Preserve accepted results and pending preferences until success | Explicit retry may invoke Gemini |
+| Open editor without changing inputs | Local editor state; catalog lookups may occur | Preserve feedback | None |
+| Actually change destination/history selections | Invalidate old session; next search starts a new one | Clear feedback and ignore old-session responses | None |
+
+Opening **Build itinerary** is distinct from clicking **Generate / Update itinerary** inside the dialog. With no votes, explicit generation restores base ordering without calling Gemini. Clearing the last pending vote alone does not replace the last accepted ranking.
+
+### Initial search and browsing
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant UI as Next.js UI
+    participant Proxy as Next.js routes
+    participant API as FastAPI
+    participant Service as Recommendation service
+    User->>UI: Search destination and past places
+    UI->>Proxy: GET /api/destinations/search and /api/places/search
+    Proxy->>API: GET /destinations/search and /places/search
+    API-->>UI: Catalog records and pagination offsets via proxy
+    User->>UI: Find places
+    UI->>Proxy: POST /api/recommendations
+    Proxy->>API: POST /recommendations
+    API->>Service: recommend(destination, history, optional bounds)
+    Service-->>API: Up to ten ranked places
+    API-->>UI: RecommendationResponse via proxy
+    UI->>UI: Render sidebar and matching map pins
+    User->>UI: Pan or zoom while browsing
+    UI->>Proxy: POST /api/recommendations with bounds and accepted context
+    Proxy->>API: POST /recommendations
+    API->>Service: Validate session context and reuse accepted adjustments
+    Service->>Service: Adjust full pool, then filter bounds and limit
+    Service-->>API: Viewport results without Gemini
+    API-->>UI: Updated places; votes and accepted adjustments remain
+```
+
+Existing recommendation request:
+
+```json
+{
+  "tripworld_region_id": "demo-kyoto",
+  "visited_place_ids": ["a1-mamas", "a1-golf"]
+}
+```
+
+Optional `bounds` narrows the selected destination. It is a map viewport filter, not distance tracking.
+
+### Dialog feedback and explicit generation
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant UI as Dialog and shared session state
+    participant Proxy as Next.js /api/agent/feedback
+    participant API as FastAPI /agent/feedback
+    participant Service as Recommendation service
+    participant Gemini
+    User->>UI: Open Build itinerary
+    UI->>UI: Show successful results and preserved votes
+    User->>UI: Like, dislike, or undo
+    UI->>UI: Update pending preferences locally
+    User->>UI: Click Generate or Update itinerary
+    UI->>Proxy: Session identity, current IDs, complete pending votes
+    Proxy->>API: Forward generation snapshot
+    API->>Service: Validate against full destination/session pool
+    alt Votes require interpretation
+        API->>Gemini: Votes and trusted place/category context
+        Gemini-->>API: Structured adjustments
+    else No votes
+        API->>API: Use base ordering without Gemini
+    end
+    API->>API: Validate categories, finite bounded weights, session identity
+    API->>Service: Apply adjustments and exclude accepted dislikes
+    Service->>Service: Filter viewport and apply display limit
+    Service-->>API: Grounded list and change summary
+    API-->>UI: Results and reusable accepted context
+    UI->>UI: Accept only for current session and generation revision
+    User->>UI: Close or reopen dialog
+    UI->>UI: Preserve pending votes, accepted context, and results
+```
+
+The existing payload fields remain a starting point for explicit generation:
+
+```json
+{
+  "session_id": "browser-generated-session-id",
+  "tripworld_region_id": "demo-kyoto",
+  "visited_place_ids": ["a1-mamas", "a1-golf"],
+  "current_place_ids": ["a1-kyocera", "demo-market", "demo-garden", "a1-weekenders"],
+  "feedback": [
+    {"place_id": "demo-market", "vote": "like"},
+    {"place_id": "a1-kyocera", "vote": "dislike"}
+  ]
+}
+```
+
+These examples use this stack's current fixture IDs. Real model/destination integration must use canonical IDs consistently.
+
+Submit all pending votes only on explicit generation; an undone vote is omitted. A previously liked or disliked place may no longer be visible or in `current_place_ids`. Retain its vote and validate its ID against the full trusted destination/session pool, rather than the viewport. Reject duplicate votes/current IDs, foreign destinations, visited candidates, and genuinely ineligible IDs. Do not force an out-of-viewport liked place into viewport results.
+
+Extend PR #14's request/response schemas with reusable accepted feedback context. Browsing requests carry that context (or a server-issued reference), not unaccepted pending votes. Use validated server-side state or integrity-protected context bound to the destination, canonical history, session generation, and candidate/model version. Never trust arbitrary client-supplied weights, metadata, or model scores. The implementation uses the signed context described below, with validation, expiration, and unambiguous reset without durable account storage.
+
+Return existing `results` and `model_version`, plus `added_place_ids`, `removed_place_ids`, `update_summary`, and the accepted context/reference. Keep the last successful context if generation fails. `model_version` identifies the ranking source, not Gemini.
+
+Recompute adjustments from stable base scores/order. Never compound already-adjusted ranks across retries or viewport refreshes. Apply accepted adjustments/dislike exclusions before bounds and the top-ten cutoff. Accepted dislikes must remain excluded after panning away and back. Pending edits do not affect accepted results until the next successful generation.
+
+### Error and retry behavior
+
+```mermaid
+flowchart LR
+    V[Pending local preferences] --> G[Explicit Generate, Update, or manual Retry]
+    G --> R[Generation request]
+    R --> OK{Valid provider response?}
+    OK -- Yes --> APPLY[Accept context and results for current session/revision]
+    OK -- No --> KEEP[Keep accepted results/context and pending votes]
+    KEEP --> ERROR[Show error and Retry in dialog]
+    ERROR --> R
+```
+
+No deterministic replacement for Gemini is provided when interpretation fails. Missing configuration, quota exhaustion, invalid provider output, and provider timeout return useful HTTP errors. Preserve accepted recommendations/context and pending preferences and allow explicit retry; disable automatic generation/mutation retries. Retry the failed generation snapshot only while its session remains current. If a single candidate pool is exhausted after valid feedback, a shorter successful response is expected, not an invented venue or provider fallback.
+
+The existing Next.js proxy has a ten-second timeout. Keep Gemini's total timeout below it, and distinguish provider unavailability from invalid user requests. Request validation is 422; malformed provider output is 502; unavailable configuration/provider is 503; provider timeout is 504. Do not put API keys in browser environment variables or log full histories.
+
+## UI integration and result ownership
+
+Use the existing app palette and root theme tokens. Add the Build itinerary button above the ranked list and a shadcn Dialog containing the place cards and feedback controls. Reuse Button and ScrollArea; add Dialog, ToggleGroup, Badge, and Alert. The dialog has a fixed header/footer and a scrollable list, accessible title/description, focus restoration, and a mobile layout that stays within the viewport.
+
+Separate these state concerns:
+
+- **Session identity:** canonical destination ID, the actual visited-place ID set, and an explicit fresh-search generation counter. Include any other inputs that affect ranking. Bounds, dialog/editor visibility, typed search text, display labels, object identity, and selection order do not identify a new session.
+- **Pending preferences:** local likes/dislikes/undo edits, including out-of-viewport places. They survive dialog and viewport changes. A response for an older vote draft must not silently overwrite newer pending edits.
+- **Accepted feedback:** the last successfully generated adjustments/context and successful recommendation state. Continue using these during browsing even when newer pending edits exist.
+- **Viewport state:** bounds and request ordering. Refresh only the visible result set while reusing accepted context. Never invoke Gemini or clear votes.
+- **Request revisions:** track session generation, accepted-context/generation revision, and viewport sequence. Ignore old-session and superseded responses. A pre-generation unadjusted viewport response cannot overwrite newly accepted adjustments; an old viewport response cannot replace a newer viewport.
+
+Compare actual committed destination/history IDs to decide whether inputs changed; normalize history as a unique set where selection order has no semantic meaning. Opening/closing the editor and typing into autocomplete do not reset feedback. With a separate draft editor, compare committed IDs when edits are applied rather than treating editor visibility as a change. Changed committed inputs invalidate old in-flight responses and clear pending/accepted feedback.
+
+Explicit Find places/fresh search starts a new generation even for identical inputs. **Search whole destination** clears bounds only and preserves feedback. Closing/reopening the itinerary dialog preserves pending and accepted state; dialog unmounts must not own or discard it.
+
+Render the latest successful results for the current session, accepted-context revision, and viewport. Keeping vote icons while displaying unadjusted recommendations is incorrect. Preserve the last successful list during errors/pending refreshes and retain manual retry. Empty visible results remain valid: preserve all votes and allow reopening the dialog to undo pending preferences or explicitly regenerate.
+
+### Focused acceptance checks
+
+1. Voting, undo, opening/closing the dialog, opening an unchanged editor, and pan/zoom make no Gemini calls.
+2. Explicit Generate/Update (or manual Retry) with votes may invoke Gemini and establish accepted context on success. Pending edits do not change the accepted ranking before generation succeeds.
+3. Pan/zoom preserves votes and accepted recommendation adjustments, including after closing the dialog.
+4. Closing/reopening the dialog and opening an unchanged editor preserve feedback.
+5. Actual destination/history changes or an explicit fresh search clear pending votes and accepted context. Reordered identical IDs or new object instances do not.
+6. Out-of-viewport votes survive; accepted dislikes stay excluded when panning away and back.
+7. Old-session generation/browsing responses, superseded viewport responses, and pre-generation unadjusted responses cannot overwrite current state.
+8. Failed generation/viewport requests preserve successful state and pending edits; manual retry works only for a still-current session.
+
+## Implementation and review order
+
+1. Architecture documentation: this map of responsibilities and request flows.
+2. Shared stub service: behavior-preserving extraction and contract coverage.
+3. Feedback backend: explicit generation, full-pool validation, reusable accepted context, ranking adjustments, and provider/error tests.
+4. Dialog and frontend wiring: pending voting, explicit Generate/Update, session/viewport separation, race protection, manual retry, and responsive checks.
+
+Real ML serving, accounts/database persistence, chat, live research, scheduling, and geographic planning remain outside this stack. Review the original Stage 3 PRD as background; the narrower feedback-only scope above governs this implementation.
+
+## Implemented service boundaries
+
+`get_candidates` validates destination/history and returns the full pool. `rank_candidates` applies server-validated accepted adjustments and liked positions. `filter_viewport` applies bounds after ranking; the ten-result cutoff and `build_recommendations` follow. Destination validation stays centralized for PR #16.
+
+The dialog has separate Generate/Update and Close controls. **Back to results** resumes an unchanged editor session; **Find places** starts fresh. Loading actions are disabled and show a spinner; reduced motion is supported. Pebble map markers preserve rank numbers and show hearts for accepted likes.
 
 ## API and accepted context (#14)
 
@@ -63,55 +274,3 @@ The token contains the session ID, destination ID, normalized visited-ID set, ac
 
 Invalid, expired, mismatched or obsolete contexts return a clear 409 instead of silently reverting to unadjusted results. The user can explicitly regenerate to obtain a fresh token. Explicit generation can renew a correctly signed expired token for the same session; ordinary browsing never accepts an expired token. Generation failure leaves the previous accepted token unchanged. Stateless signatures prevent tampering, not replay of an earlier valid token within its session; frontend session/request guards prevent stale asynchronous responses from becoming current. Tokens are not durable user storage.
 
-## Request flows
-
-| Action | Backend request | Gemini |
-| --- | --- | --- |
-| Search catalog / Find places | Search endpoints / token-free recommendations | None |
-| Open dialog / vote / undo / close / open unchanged editor | None | None |
-| Generate / Update / manual Retry | `/agent/feedback` with pending votes | One call when votes exist |
-| Pan/zoom / Search whole destination | `/recommendations` with accepted token, if any | None |
-| Change trip / fresh search | Discard old session/token, browse fresh | None |
-
-```mermaid
-sequenceDiagram
-    actor User
-    participant UI
-    participant API as FastAPI
-    participant Service as Shared recommendation service
-    participant Gemini
-    User->>UI: Open dialog and edit pending votes
-    UI->>UI: Preserve accepted itinerary
-    User->>UI: Generate / Update itinerary
-    UI->>API: Session, trip, cumulative votes and current IDs
-    API->>Service: Validate full eligible pool
-    API->>Gemini: Votes with trusted category metadata
-    Gemini-->>API: Structured adjustments
-    API->>API: Validate weights and sign accepted context
-    API->>Service: Rank full pool, filter viewport, limit to ten
-    API-->>UI: Updated results and accepted token
-    UI->>UI: Atomically accept token/results
-    User->>UI: Pan or zoom
-    UI->>API: New bounds and accepted token
-    API->>API: Verify token and trip scope
-    API->>Service: Reuse accepted ranking, then filter viewport
-    API-->>UI: Updated viewport results (no Gemini call)
-```
-
-## Frontend ownership (#15)
-
-Keep session identity, pending votes/names, accepted context and viewport request state separate. Normalize destination/history IDs to compare selections. Lift votes out of the dialog so editor/dialog unmounts do not lose them. Generation has an immediate in-flight guard and manual Retry; controls are disabled while it is pending. Closing the dialog does not cancel or clear accepted state. Capture the session identity for generation and ignore success/errors after that session is replaced.
-
-Key recommendation queries by the entire request, including session, token and bounds. Cancel stale requests using the supplied AbortSignal; keep successful results only for the same session and accepted token, and reject old-request data. A successful generation seeds that exact query with its results so the sidebar/dialog/map switch together. Viewport failures preserve the last accepted list. Keep dialog content stable by blocking map interactions while the modal is open.
-
-Undo remains available for accepted dislikes no longer present in the list. Out-of-viewport pending votes have visible labels so users can clear them. An empty list is a valid state; generation/undo remain reachable. The dialog uses wrapping labels and min-width containment so Undo, Close and Generate/Update fit at 390px and smaller widths. Maintain focus trapping/restoration, keyboard rating navigation, scrolling and theme support.
-
-## Errors and validation
-
-Request validation is 422; invalid context is 409; malformed Gemini output is 502; missing configuration/provider unavailability is 503; timeout is 504. Keep the existing eight-second total Gemini timeout below the proxy's ten-second timeout. Do not provide a fabricated provider fallback or automatic Gemini retries. In particular, a quota/authentication failure is not permission to keep retrying.
-
-Focused checks cover local-only voting/undo/opening, explicit real generation, viewport ranking/exclusions, editor/session preservation and resets, invisible votes, stale sessions/viewports, failure/manual retry, empty recovery, token tampering/expiry/scope, and mobile containment. Run backend tests, frontend tests, TypeScript/build and targeted browser QA.
-
-## Local stack workflow
-
-Update #12 documentation → #13 service boundaries → #14 generation/context → #15 UI and verification on their relevant local branches. Do not push or merge during implementation. Reconcile #16's real destination IDs only after this stack is finished and merged. Trained-model serving, SQLite catalog integration, accounts, database persistence, chat and scheduling remain outside this work.
