@@ -1,1 +1,1 @@
-"""Person 3 Ranking Track: Stage 2 LightGBM/CatBoost Re-Ranking, AutoML, SHAP & AI Agent."""
+"""TripWorld Stage 2 training, evaluation, and request-time ranking."""

@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack, contextmanager
+import json
+import platform
 import re
 import time
 from pathlib import Path
@@ -12,6 +15,8 @@ import duckdb
 import joblib
 import lightgbm as lgb
 import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
 
 from ml.config import ARTIFACTS_DIR, DATA_GOLD_DIR, N_FOLDS, PREDS_DIR, RANDOM_SEED
 from ml.ranking.features import (
@@ -23,13 +28,19 @@ from ml.ranking.features import (
     assemble_matrix,
     audit_candidates,
     feature_paths,
+    matrix_query,
     open_parquets,
     require_columns,
     require_unique_keys,
     retrieval_expressions,
+    sha256_file,
     validate_feature_sources,
 )
 from ml.ranking.inference import MODEL_FORMAT_VERSION, predict_scores
+
+
+PREDICTION_BATCH_ROWS = 100_000
+PREDICTION_SCHEMA = pa.schema([("trip_id", pa.int64()), ("poi_id", pa.string()), ("score", pa.float64())])
 
 
 def _validate_training_sources(
@@ -85,6 +96,8 @@ def _validate_training_sources(
         SELECT s.poi_id FROM poi_stats s
         LEFT JOIN expected e ON s.poi_id = e.poi_id
         WHERE s.train_tourist_visits IS DISTINCT FROM COALESCE(e.n_visits, 0)
+           OR NOT COALESCE(isfinite(s.log_train_tourist_visits::DOUBLE), FALSE)
+           OR ABS(s.log_train_tourist_visits - LN(1.0 + COALESCE(e.n_visits, 0))) > 0.00001
         LIMIT 1
     """, [val_fold]).fetchone()
     if wrong_poi_stats:
@@ -118,18 +131,20 @@ def _print_input_audit(
     print(summary.to_string(index=False))
 
 
-def _load_ranking_data(
-    candidates_path: Path, val_fold: int, train_sample_trips: int | None, gold_dir: Path
-) -> tuple[pd.DataFrame, pd.DataFrame, list[str], dict]:
+@contextmanager
+def _prepare_ranking_data(
+    candidates_path: Path, val_fold: int, train_sample_trips: int | None, gold_dir: Path,
+    *, exclude_features: tuple[str, ...] = (), threads: int | None = None, memory_limit: str | None = None,
+):
     if not 0 <= val_fold < N_FOLDS:
         raise ValueError(f"val_fold must be between 0 and {N_FOLDS - 1}.")
     if train_sample_trips is not None and train_sample_trips < 1:
         raise ValueError("train_sample_trips must be positive.")
     # The shared exporters stamp the held-out fold in the filename. The row
     # fold can match Gold even when the retrieval model held out the wrong fold.
-    export = re.fullmatch(r"candidates_(?:hybrid|popularity)_top\d+_fold(\d+)", candidates_path.stem)
-    if export and int(export[1]) != val_fold:
-        raise ValueError(f"Candidate export held out fold {export[1]}, but --val-fold is {val_fold}.")
+    export = re.fullmatch(r"candidates_(hybrid|popularity)_top\d+_fold(\d+)", candidates_path.stem)
+    if export and int(export[2]) != val_fold:
+        raise ValueError(f"Candidate export held out fold {export[2]}, but --val-fold is {val_fold}.")
 
     paths = {
         "candidates": candidates_path,
@@ -138,15 +153,30 @@ def _load_ranking_data(
         "cv_folds": gold_dir / "cv_folds.parquet",
         "targets": gold_dir / "trip_targets_exploded.parquet",
     }
-    with duckdb.connect() as con:
+    config = {"preserve_insertion_order": False}
+    if threads is not None:
+        if threads < 1:
+            raise ValueError("threads must be positive.")
+        config["threads"] = threads
+    if memory_limit is not None:
+        config["memory_limit"] = memory_limit
+    with TemporaryDirectory(prefix="tripworld-ranking-sql-") as spill, duckdb.connect(
+        config={**config, "temp_directory": spill}
+    ) as con:
         schemas = open_parquets(con, paths)
         validate_feature_sources(con, schemas)
         _validate_training_sources(con, schemas, val_fold)
         schema = schemas["candidates"]
         audit_candidates(con, schema, training=True)
         retrieval = retrieval_expressions(schema)
-        feature_cols = FEATURE_COLS + [feature for feature in OPTIONAL_FEATURES if feature in retrieval]
-        _print_input_audit(con, schema, feature_cols)
+        available = FEATURE_COLS + [feature for feature in OPTIONAL_FEATURES if feature in retrieval]
+        unknown = set(exclude_features) - set(FEATURE_COLS + list(OPTIONAL_FEATURES))
+        if unknown:
+            raise ValueError(f"Unknown excluded features: {', '.join(sorted(unknown))}.")
+        feature_cols = [feature for feature in available if feature not in exclude_features]
+        if not feature_cols:
+            raise ValueError("At least one model feature must be selected.")
+        _print_input_audit(con, schema, available)
 
         limit = "LIMIT ?" if train_sample_trips is not None else ""
         train_params = [val_fold, RANDOM_SEED]
@@ -168,24 +198,47 @@ def _load_ranking_data(
         if not con.execute("SELECT 1 FROM val_trips LIMIT 1").fetchone():
             raise ValueError(f"No candidates for validation fold {val_fold}.")
 
-        train_df = assemble_matrix(con, schema, feature_cols, selected_trips="train_trips")
-        val_df = assemble_matrix(con, schema, feature_cols, selected_trips="val_trips")
-        gold_targets = con.execute(
-            "SELECT trip_id, n_target_pois FROM trips WHERE fold = ?", [val_fold]
-        ).df().set_index("trip_id")["n_target_pois"]
         train_folds = [
             fold for (fold,) in con.execute("SELECT DISTINCT fold FROM train_trips ORDER BY fold").fetchall()
         ]
+        gold_trips, with_candidates, with_hits, recall = con.execute("""
+            WITH hits AS (
+                SELECT c.trip_id, COUNT(*) AS n_hits
+                FROM candidates c
+                JOIN targets y USING (trip_id, poi_id, fold)
+                WHERE c.fold = ?
+                GROUP BY c.trip_id
+            )
+            SELECT COUNT(*), COUNT(v.trip_id), COUNT(h.trip_id),
+                AVG(COALESCE(h.n_hits, 0)::DOUBLE / t.n_target_pois)
+            FROM trips t
+            LEFT JOIN val_trips v USING (trip_id)
+            LEFT JOIN hits h USING (trip_id)
+            WHERE t.fold = ?
+        """, [val_fold, val_fold]).fetchone()
+        evaluation = {
+            "fold": val_fold, "gold_trips": gold_trips, "trips_with_candidates": with_candidates,
+            "trips_with_retrieved_targets": with_hits, "candidate_recall": recall,
+        }
+        yield con, schema, feature_cols, {
+            "train_folds": train_folds, "evaluation": evaluation, "paths": paths,
+            "retrieval_mode": export[1] if export else "hybrid" if retrieval else "popularity",
+        }
 
-    retrieved_targets = val_df.groupby("trip_id")["label"].sum().reindex(gold_targets.index, fill_value=0)
-    evaluation = {
-        "fold": val_fold,
-        "gold_trips": len(gold_targets),
-        "trips_with_candidates": val_df["trip_id"].nunique(),
-        "trips_with_retrieved_targets": int(retrieved_targets.gt(0).sum()),
-        "candidate_recall": float((retrieved_targets / gold_targets).mean()),
-    }
-    return train_df, val_df, feature_cols, {"train_folds": train_folds, "evaluation": evaluation}
+
+def _training_matrix(con: duckdb.DuckDBPyConnection, schema: dict[str, str], features: list[str]) -> pd.DataFrame:
+    if "log_train_tourist_visits" in features:
+        # A traveler's own target visits cannot contribute to their training features.
+        con.execute("""
+            CREATE TEMP TABLE train_user_targets AS
+            SELECT t.user_id, y.poi_id, COUNT(*) AS n_visits
+            FROM targets y JOIN trips t USING (trip_id)
+            SEMI JOIN (
+                SELECT DISTINCT t.user_id FROM trips t JOIN train_trips s USING (trip_id)
+            ) u ON t.user_id = u.user_id
+            GROUP BY t.user_id, y.poi_id
+        """)
+    return assemble_matrix(con, schema, features, selected_trips="train_trips", exclude_training_user=True)
 
 
 def load_joined_matrix(
@@ -196,30 +249,16 @@ def load_joined_matrix(
     gold_dir: Path | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame, list[str]]:
     """Preserve the joined-matrix interface used by the ranking notebook."""
-    train_df, val_df, feature_cols, _ = _load_ranking_data(
+    with _prepare_ranking_data(
         candidates_path, val_fold, train_sample_trips, gold_dir or DATA_GOLD_DIR
-    )
+    ) as (con, schema, feature_cols, _):
+        train_df = _training_matrix(con, schema, feature_cols)
+        val_df = assemble_matrix(con, schema, feature_cols, selected_trips="val_trips")
     return train_df, val_df, feature_cols
 
 
-def train_and_predict(
-    candidates_path: Path,
-    val_fold: int = 0,
-    train_sample_trips: int | None = 40_000,
-    name: str = "lgbm_locality_v1",
-    *,
-    gold_dir: Path | None = None,
-) -> Path:
-    if not name or name in {".", ".."} or Path(name).name != name:
-        raise ValueError("Experiment name must be a nonempty filename component.")
-
-    start = time.perf_counter()
-    train_df, val_df, feature_cols, audit = _load_ranking_data(
-        candidates_path, val_fold, train_sample_trips, gold_dir or DATA_GOLD_DIR
-    )
-
-    # A LambdaRank query needs a positive/negative pair. Keep every validation
-    # candidate, including trips with zero relevant hits, for the official scorer.
+def _fit_ranker(train_df: pd.DataFrame, feature_cols: list[str], threads: int | None) -> tuple[lgb.LGBMRanker, dict]:
+    # Groups are contiguous in trip order. LambdaRank needs a positive/negative pair.
     train_summary = train_df.groupby("trip_id", sort=False)["label"].agg(["size", "sum"])
     rankable = train_summary["sum"].between(1, train_summary["size"] - 1)
     train_groups = train_summary.loc[rankable, "size"].to_numpy()
@@ -232,11 +271,6 @@ def train_and_predict(
         f"(excluded {excluded_trips:,} trips without a positive/negative pair)."
     )
     print("Model features:", ", ".join(feature_cols))
-    evaluation = audit["evaluation"]
-    print(
-        f"Fold {val_fold}: {evaluation['trips_with_candidates']:,}/{evaluation['gold_trips']:,} "
-        f"trips have candidates, candidate recall = {evaluation['candidate_recall']:.5f}."
-    )
 
     # Use a fixed tree budget so the official holdout is never used for early
     # stopping or choosing an iteration count.
@@ -250,33 +284,55 @@ def train_and_predict(
         subsample_for_bin=100_000,
         colsample_bytree=0.8,
         random_state=RANDOM_SEED,
-        n_jobs=-1,
+        deterministic=True,
+        force_col_wise=True,
+        n_jobs=threads or -1,
         verbosity=-1,
     )
     model.fit(train_df[feature_cols], train_df["label"], group=train_groups, eval_at=(10,))
-
-    predictions = val_df[["trip_id", "poi_id"]].assign(score=predict_scores(model, val_df, feature_cols))
-    artifact = {
-        "model": model,
-        "features": feature_cols,
-        "format_version": MODEL_FORMAT_VERSION,
-        "candidate_schema_version": CANDIDATE_SCHEMA_VERSION,
-        "model_version": name,
-        "preprocessing": PREPROCESSING,
-        "training": {
-            "candidate_file": candidates_path.name,
-            "folds_sampled": audit["train_folds"],
-            "train_sample_trips": train_sample_trips,
-            "trips_fitted": len(train_groups),
-            "trips_without_pairs": excluded_trips,
-            "rows_fitted": len(train_df),
-            "lightgbm_version": lgb.__version__,
-            "parameters": {**model.get_params(), "eval_at": [10]},
-        },
-        "evaluation": {**evaluation, "prediction_rows": len(predictions)},
+    return model, {
+        "trips_fitted": len(train_groups), "trips_without_pairs": excluded_trips, "rows_fitted": len(train_df),
+        "parameters": {**model.get_params(), "eval_at": [10]},
+        "own_user_excluded_from_tourist_count": "log_train_tourist_visits" in feature_cols,
     }
 
-    stem = f"{name}_fold{val_fold}"
+
+def _write_predictions(
+    con: duckdb.DuckDBPyConnection, schema: dict[str, str], features: list[str], model: lgb.LGBMRanker,
+    destination: Path, baseline: Path | None,
+) -> int:
+    query = matrix_query(schema, features, selected_trips="val_trips", include_baseline=baseline is not None,
+                         include_labels=False)
+    relation = con.sql(query)
+    # DuckDB 1.x used fetch_record_batch; both APIs stream a PyArrow reader.
+    reader = (relation.to_arrow_reader(PREDICTION_BATCH_ROWS) if hasattr(relation, "to_arrow_reader")
+              else con.execute(query).fetch_record_batch(PREDICTION_BATCH_ROWS))
+    n_predictions = 0
+    with ExitStack() as stack:
+        stack.enter_context(reader)
+        ranker_writer = stack.enter_context(pq.ParquetWriter(destination, PREDICTION_SCHEMA))
+        baseline_writer = stack.enter_context(pq.ParquetWriter(baseline, PREDICTION_SCHEMA)) if baseline else None
+        for batch in reader:
+            keys = [batch["trip_id"], batch["poi_id"].cast(pa.string())]
+            frame = batch.select(features).to_pandas()
+            scores = pa.array(predict_scores(model, frame, features))
+            ranker_writer.write_table(pa.Table.from_arrays([*keys, scores], schema=PREDICTION_SCHEMA))
+            if baseline_writer is not None:
+                baseline_writer.write_table(pa.Table.from_arrays([*keys, batch["baseline_score"]], schema=PREDICTION_SCHEMA))
+            n_predictions += len(batch)
+    return n_predictions
+
+
+@contextmanager
+def _staged_outputs(stem: str, run_dir: Path | None):
+    if run_dir is not None:
+        run_dir.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(prefix=".ranking-", dir=run_dir.parent) as temporary:
+            staged = Path(temporary) / "run"
+            staged.mkdir()
+            yield staged / "ranker.joblib", staged / "predictions.parquet", staged
+            staged.rename(run_dir)
+        return
     PREDS_DIR.mkdir(parents=True, exist_ok=True)
     ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
     preds_out = PREDS_DIR / f"{stem}.parquet"
@@ -284,14 +340,73 @@ def train_and_predict(
     with TemporaryDirectory(dir=ARTIFACTS_DIR) as model_tmp, TemporaryDirectory(dir=PREDS_DIR) as preds_tmp:
         model_staging = Path(model_tmp) / model_out.name
         preds_staging = Path(preds_tmp) / preds_out.name
-        joblib.dump(artifact, model_staging)
-        predictions.to_parquet(preds_staging, index=False)
+        yield model_staging, preds_staging, None
         model_staging.replace(model_out)
         preds_staging.replace(preds_out)
+
+
+def train_and_predict(
+    candidates_path: Path,
+    val_fold: int = 0,
+    train_sample_trips: int | None = 40_000,
+    name: str = "lgbm_locality_v1",
+    *,
+    gold_dir: Path | None = None,
+    run_dir: Path | None = None,
+    dataset_revision: str | None = None,
+    exclude_features: tuple[str, ...] = (),
+    threads: int | None = None,
+    memory_limit: str | None = None,
+) -> Path:
+    if not name or name in {".", ".."} or Path(name).name != name:
+        raise ValueError("Experiment name must be a nonempty filename component.")
+    if run_dir is not None and run_dir.exists():
+        raise FileExistsError(f"Run directory already exists: {run_dir}")
+
+    start = time.perf_counter()
+    stem = f"{name}_fold{val_fold}"
+    with _prepare_ranking_data(
+        candidates_path, val_fold, train_sample_trips, gold_dir or DATA_GOLD_DIR,
+        exclude_features=exclude_features, threads=threads, memory_limit=memory_limit,
+    ) as (con, schema, feature_cols, audit):
+        evaluation = audit["evaluation"]
+        print(
+            f"Fold {val_fold}: {evaluation['trips_with_candidates']:,}/{evaluation['gold_trips']:,} trips "
+            f"have candidates, candidate recall = {evaluation['candidate_recall']:.5f}."
+        )
+        model, training = _fit_ranker(_training_matrix(con, schema, feature_cols), feature_cols, threads)
+        training.update({
+            "candidate_file": candidates_path.name, "retrieval_mode": audit["retrieval_mode"],
+            "folds_sampled": audit["train_folds"], "train_sample_trips": train_sample_trips,
+            "excluded_features": sorted(set(exclude_features)), "lightgbm_version": lgb.__version__,
+        })
+        with _staged_outputs(stem, run_dir) as (model_path, preds_path, staged):
+            baseline = staged / "stage1.parquet" if staged is not None else None
+            evaluation["prediction_rows"] = _write_predictions(con, schema, feature_cols, model, preds_path, baseline)
+            metadata = {
+                "features": feature_cols, "format_version": MODEL_FORMAT_VERSION,
+                "candidate_schema_version": CANDIDATE_SCHEMA_VERSION, "model_version": name,
+                "preprocessing": PREPROCESSING, "training": training, "evaluation": evaluation,
+            }
+            if staged is not None:
+                metadata["dataset_revision"] = dataset_revision
+                metadata["inputs"] = {
+                    key: {"file": path.name, "sha256": sha256_file(path)} for key, path in audit["paths"].items()
+                }
+            joblib.dump({**metadata, "model": model}, model_path)
+            if staged is not None:
+                manifest = {
+                    **metadata, "environment": {"python": platform.python_version(), "duckdb": duckdb.__version__,
+                                                  "pandas": pd.__version__, "pyarrow": pa.__version__},
+                    "outputs": {path.name: sha256_file(path) for path in (model_path, preds_path, baseline)},
+                }
+                (staged / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
     importance = pd.Series(model.booster_.feature_importance(importance_type="gain"), index=feature_cols)
     print(f"Top features by gain ({time.perf_counter() - start:.1f}s):")
     print(importance.nlargest(10).to_string())
+    model_out = run_dir / "ranker.joblib" if run_dir is not None else ARTIFACTS_DIR / f"{stem}.joblib"
+    preds_out = run_dir / "predictions.parquet" if run_dir is not None else PREDS_DIR / f"{stem}.parquet"
     print(f"Saved model: {model_out}")
     print(f"Saved predictions: {preds_out}")
     return preds_out
@@ -304,10 +419,22 @@ def main() -> None:
     parser.add_argument("--val-fold", type=int, default=0, choices=range(N_FOLDS))
     parser.add_argument("--train-sample-trips", type=int, default=40_000)
     parser.add_argument("--name", default="lgbm_locality_v1")
+    parser.add_argument("--run-dir", type=Path, help="New directory for a model, predictions, baseline and manifest")
+    parser.add_argument("--dataset-revision", help="Source dataset revision to record in a run bundle")
+    parser.add_argument("--exclude-features", nargs="+", default=(), metavar="FEATURE", help="Training ablation")
+    parser.add_argument("--threads", type=int, help="Limit DuckDB and LightGBM worker threads")
+    parser.add_argument("--memory-limit", help="DuckDB memory limit, for example 2GB")
+    parser.add_argument("--audit-only", action="store_true", help="Validate and summarize the handoff without fitting")
     args = parser.parse_args()
     candidates = args.candidates or args.gold_dir / f"candidates_popularity_top100_fold{args.val_fold}.parquet"
     try:
-        train_and_predict(candidates, args.val_fold, args.train_sample_trips, args.name, gold_dir=args.gold_dir)
+        options = {"exclude_features": args.exclude_features, "threads": args.threads, "memory_limit": args.memory_limit}
+        if args.audit_only:
+            with _prepare_ranking_data(candidates, args.val_fold, args.train_sample_trips, args.gold_dir, **options) as (_, _, _, audit):
+                print(json.dumps(audit["evaluation"], indent=2))
+        else:
+            train_and_predict(candidates, args.val_fold, args.train_sample_trips, args.name, gold_dir=args.gold_dir,
+                              run_dir=args.run_dir, dataset_revision=args.dataset_revision, **options)
     except (OSError, ValueError, duckdb.Error) as exc:
         parser.exit(1, f"Stage 2 training: {exc}\n")
 
