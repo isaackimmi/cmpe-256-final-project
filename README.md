@@ -95,17 +95,11 @@ Use PascalCase for React component files (`MapView.tsx`) and camelCase for
 hook files (`useSearch.ts`). Next.js route entry files follow its prescribed
 names, including `page.tsx`, `layout.tsx`, and `route.ts`.
 
-### Destination catalog export
+### Destination catalog artifact
 
-The validated destination-only database is tracked at
-`backend/artifacts/tripworld_destinations.sqlite` (416 KiB), with upstream
-redistribution provenance in `backend/artifacts/tripworld_provenance/`. Render's
-normal Git deployment includes these files; no persistent disk, raw-data download,
-or catalog build is required at service startup. Startup fails clearly when the
-artifact is missing, incompatible, or SQLite FTS5 is unavailable.
-
-[Notebook 4](notebooks/04_destination_catalog.ipynb) builds the catalog from three
-pinned TripWorld sources, checks all destination IDs and published aliases, and
-repeats the build to verify logical reproducibility. It is separate from the ML
-preprocessing notebooks. See [backend catalog instructions](backend/README.md#destination-catalog)
-for reproduction, response fields, tests, and source-data limitations.
+The validated 416 KiB database is tracked at
+`backend/artifacts/tripworld_destinations.sqlite`, with a small checksum manifest
+and the required upstream provenance ZIP alongside it. Render's existing Git
+deployment includes the artifact; no export tools or raw-data downloads are
+needed at startup. See the [backend instructions](backend/README.md#destination-catalog)
+for response fields, runtime tests, and source-data limitations.

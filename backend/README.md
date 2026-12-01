@@ -64,98 +64,45 @@ and save the result in your secret manager. Keep the same value across workers.
 
 ## Destination catalog
 
-`GET /destinations/search` reads the bundled, read-only
-`artifacts/tripworld_destinations.sqlite`. It contains 1,165 real destination IDs
-and 344 additional municipality aliases from TripWorld revision
-`254f142dfef42104783754019f7b7f4cfbf8d9a8`. No POI cleaning or model outputs are
-included in this database. The SQLite file and upstream README/provenance scripts
-are tracked so Render's `rootDir: backend` deployment includes them automatically.
-No new runtime packages or persistent disk are needed; Python's SQLite must
-support FTS5. Startup validates the schema and FTS5 and fails with an actionable
-error if the artifact is absent or incompatible. Set `TRIPWORLD_DESTINATIONS_DB`
-to an alternative SQLite path when needed; the default is resolved relative to
-the Python module, independent of the working directory.
+`GET /destinations/search` reads the bundled 416 KiB
+`artifacts/tripworld_destinations.sqlite`: 1,165 real regions and 344 metro aliases.
+Render deploys this tracked file with the backend; no data downloads, build tools,
+or persistent disk are needed. Python SQLite must support FTS5. Startup checks
+schema/FTS5 and clearly rejects missing or incompatible artifacts. An optional
+`TRIPWORLD_DESTINATIONS_DB` override can select another file; the default path is
+relative to the Python module, independent of the working directory.
 
-The existing `q`, `limit` (default 20, maximum 100), `offset`, `items`, and
-`next_offset` contract is retained. Blank queries browse all canonical regions.
-Queries match safe token prefixes, aliases, country context, and accent-folded
-Latin names; results are deduplicated before pagination. Published scripts are
-preserved without a language/ASCII filter. Translations and Japanese/Thai word
-segmentation are not added. Matching names rank exactly before prefixes, with
-canonical matches before aliases. Example:
+The existing `q`, `limit` (20 by default, maximum 100), `offset`, `items`, and
+`next_offset` contract is retained. Blank queries browse canonical regions.
+Search supports token prefixes, country context, accents, and published Unicode
+names, with unique region IDs before pagination. No translations, fuzzy matching,
+or Japanese/Thai word segmentation are added. For `q=Kyoto`, the first item is:
 
 ```json
-{
-  "items": [{
-    "id": "Q35765",
-    "name": "Kyoto",
-    "country": "Japan",
-    "canonical_name": "Osaka",
-    "canonical_metro_label": "Osaka (Keihanshin)",
-    "matched_alias": "Kyoto"
-  }],
-  "next_offset": null
-}
+{"id":"Q35765","name":"Kyoto","country":"Japan","canonical_name":"Osaka","canonical_metro_label":"Osaka (Keihanshin)","matched_alias":"Kyoto"}
 ```
 
-`id` is always the real canonical TripWorld region ID. `name` preserves the alias
-that matched, when present, so the picker can show Kyoto and its Osaka metro
-scope. The frontend's initial sample and map references now use `Q35765` and
-London's `Q84`. Past-place search still uses the existing sample POIs.
-Recommendation validation uses SQLite IDs; sample results remain available for
-Kyoto/Osaka and London and are marked `stub-v1` with sample explanations. Other
-valid destinations return 503 (recommendations unavailable), rather than a
-misleading empty model result or an unknown-destination 422. This does not connect
-the trained model or assert recommendation coverage.
+The picker displays the alias and broader metro area. Past-place search and
+recommendations remain sample-backed. Kyoto/Osaka (`Q35765`) and London (`Q84`)
+have `stub-v1` sample results; other valid destination IDs return 503 until model
+integration is ready. Unknown IDs return 422. Catalog coverage is not model coverage.
 
-### Reproduce and verify
+`artifacts/tripworld_destinations.manifest.json` records source/checksum metadata;
+its `_purpose` field explains that it is not runtime configuration. The server
+never reads it. `artifacts/tripworld_provenance.zip` preserves all original
+upstream documentation/scripts unchanged for redistribution; FastAPI never
+executes them. See [artifact notices](artifacts/README.md). Notebook/export tooling
+and detailed generated reports are kept separately from this runtime integration.
 
-From the repository root with Python 3.12:
-
-```sh
-python3.12 -m venv .venv-catalog
-.venv-catalog/bin/pip install -r scripts/requirements-catalog.txt
-.venv-catalog/bin/python scripts/build_tripworld_catalog.py
-.venv-catalog/bin/python scripts/verify_tripworld_catalog.py \
-  --database backend/artifacts/tripworld_destinations.sqlite \
-  --source-dir data/tripworld \
-  --output reports/tripworld_catalog_validation.json
-```
-
-Or run [Notebook 4](../notebooks/04_destination_catalog.ipynb) in Colab or locally.
-It reads only distinct destination IDs/trip counts from
-`travel_behaviors.parquet`, labels from `region_labels.parquet`, and
-`metro_mapping_clean.json`; it never reads POIs, Google categories, or reviews.
-Downloads are cached under ignored `data/tripworld/`. The builder verifies source
-SHA-256 hashes and preserves the upstream redistribution files. Those provenance
-files are checked against pinned Git blobs because the upstream README checksum
-is stale. SQLite is built at a temporary path, validated in a fresh Python
-process, and only then replaces the final artifact. The notebook rebuilds twice
-and requires identical logical records and counts. Build evidence is under
-`reports/tripworld_catalog_*`; temporary SQLite files and ZIP downloads are
-ignored, while the small final artifact is deliberately versioned.
-
-Backend integration tests, from the repository root:
+Tests need only backend test dependencies, from the repository root:
 
 ```sh
-backend/.venv/bin/pip install -r backend/requirements-test.txt -r scripts/requirements-catalog.txt
+backend/.venv/bin/pip install -r backend/requirements-test.txt
 backend/.venv/bin/python -m unittest discover -s tests -p 'test_destination*.py' -v
 backend/.venv/bin/python -m unittest discover -s tests -p test_backend_contract.py -v
 ```
 
-The catalog unit tests also need the catalog-build requirements in the same test
-environment. The serving backend needs only `backend/requirements.txt`.
-
-### Source-data limitation
-
-Coverage and names reflect the pinned source, not a list of every world city.
-For example, Maui is not a destination label/alias in this release, although the
-past-place fixtures still include Maui visits. Alias consistency checks establish
-agreement with the published mapping, not geographical correctness. An upstream
-oddity is retained explicitly: municipality `Q187153` is labeled
-`14th arrondissement of Paris` but maps to Osaka (`Q35765`). Consequently a Paris
-query can match that published alias. This needs source-data review; it is not
-silently corrected by fabricating IDs or translations in the API.
-
-TripWorld is for non-commercial research. Preserve its upstream README and
-provenance scripts when redistributing the database.
+Source limitation: names and aliases reflect the pinned release, not all world
+cities. Maui is not a destination label/alias here. An upstream oddity remains:
+`Q187153` is labeled `14th arrondissement of Paris` but maps to Osaka (`Q35765`),
+so Paris can match that alias. This still requires a reviewed source-data decision.
