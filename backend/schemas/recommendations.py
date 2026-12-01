@@ -31,6 +31,8 @@ class RecommendationRequest(BaseModel):
     )
     visited_place_ids: list[str] = Field(min_length=1)
     bounds: Bounds | None = None
+    session_id: str | None = Field(default=None, min_length=1, max_length=128)
+    accepted_context: str | None = Field(default=None, min_length=1, max_length=65536)
 
 
 class Recommendation(Place):

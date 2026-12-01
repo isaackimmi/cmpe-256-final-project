@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from ..catalog import destinations, places
 from ..models import Place
 from ..schemas.recommendations import Recommendation, RecommendationRequest, RecommendationResponse
+from .accepted_context import read_context
 
 
 def get_candidates(request: RecommendationRequest) -> list[Place]:
@@ -57,6 +58,9 @@ def build_recommendations(candidates: list[Place], visited_place_ids: list[str])
 
 
 def recommend(request: RecommendationRequest) -> RecommendationResponse:
-    # TODO(model-serving): Call the real model here. Move the feedback caller to
-    # recommend() and delete both stub helpers.
-    return build_recommendations(filter_viewport(get_candidates(request), request)[:10], request.visited_place_ids)
+    # TODO(model-serving): Replace fixture retrieval/base scores here, retaining context and viewport handling.
+    pool = get_candidates(request)
+    context = read_context(request, pool)
+    ordered = (rank_candidates(pool, context.votes, context.weights, context.liked_positions)
+               if context else pool)
+    return build_recommendations(filter_viewport(ordered, request)[:10], request.visited_place_ids)

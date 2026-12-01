@@ -1,13 +1,15 @@
 import asyncio
 import json
 import os
+import time
 
 import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, TypeAdapter
 
 from ..schemas.agent import FeedbackRequest, FeedbackResponse
-from .recommendations import build_recommendations, get_candidates
+from .recommendations import build_recommendations, filter_viewport, get_candidates, rank_candidates
+from .accepted_context import AcceptedContext, TOKEN_TTL, ensure_signing_configured, read_context, sign_context
 
 
 class Adjustment(BaseModel):
@@ -55,21 +57,28 @@ async def refine(request: FeedbackRequest) -> FeedbackResponse:
     if (len(set(current)) != len(current) or len(votes) != len(request.feedback)
             or not (set(current) | set(votes)) <= by_id.keys()):
         raise HTTPException(422, "Duplicate or ineligible place ID.")
+    # Fail before spending a provider call if accepted results cannot be signed.
+    ensure_signing_configured()
+    previous = read_context(request, pool, allow_expired=True)
     context = [{"place": by_id[i].name, "category": by_id[i].category or "Other", "vote": vote}
                for i, vote in votes.items()]
     weights = await interpret(context) if context else {}
-    eligible = [p for p in pool if votes.get(p.id) != "dislike"]
-    # The sample places have no model scores. Sort by the user's category
-    # preferences from Gemini. Ties keep their original catalog order.
-    # TODO(model-serving): Start with each place's Stage 2 score, adjust it
-    # for liked or disliked categories, then sort by the adjusted score.
-    eligible.sort(key=lambda p: -weights.get(p.category or "Other", 0))
-    liked = [i for i in current if votes.get(i) == "like"]
-    ordered = [p for p in eligible if p.id not in liked][:10-len(liked)]
-    for i in liked:
-        ordered.insert(min(current.index(i), len(ordered)), by_id[i])
-    result = build_recommendations(ordered, request.visited_place_ids)
-    ids = [p.id for p in ordered]
-    return FeedbackResponse(**result.model_dump(), added_place_ids=[i for i in ids if i not in current],
+    previous_order = (rank_candidates(pool, previous.votes, previous.weights, previous.liked_positions)
+                      if previous else pool)
+    base_positions = {p.id: n for n, p in enumerate(previous_order)}
+    # Keep existing liked anchors across viewports. New likes use global positions,
+    # never viewport-local ranks; previously excluded places use their catalog position.
+    positions = {i: (previous.liked_positions[i] if previous and i in previous.liked_positions
+                     else base_positions.get(i, next(n for n, p in enumerate(pool) if p.id == i)))
+                 for i, vote in votes.items() if vote == "like"}
+    accepted = AcceptedContext(session_id=request.session_id, tripworld_region_id=request.tripworld_region_id,
+                               visited_place_ids=sorted(set(request.visited_place_ids)), votes=votes,
+                               weights=weights, liked_positions=positions, expires_at=int(time.time()) + TOKEN_TTL)
+    ordered = rank_candidates(pool, votes, weights, positions)
+    visible = filter_viewport(ordered, request)[:10]
+    result = build_recommendations(visible, request.visited_place_ids)
+    ids = [p.id for p in visible]
+    return FeedbackResponse(**result.model_dump(), accepted_context=sign_context(accepted),
+                            added_place_ids=[i for i in ids if i not in current],
                             removed_place_ids=[i for i in current if i not in ids],
-                            update_summary=f"{len(ids)} places available after feedback.")
+                            update_summary=f"{len(ids)} places in this view after generation.")
