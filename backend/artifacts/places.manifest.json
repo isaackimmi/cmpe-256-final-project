@@ -1,0 +1,33 @@
+{
+  "_purpose": "Pinned download, checksums, counts, and source provenance for installing the read-only past-place autocomplete database. Used by backend.install_place_catalog; does not configure model ranking or Gemini.",
+  "version": "places-2026-12-01-v1",
+  "database": {
+    "sha256": "b59f98a8e5ed3f14d192a9610e4d9c5197291a83c14c4de0cc87efa776fde5fa",
+    "size_bytes": 156106752,
+    "rows": 535862
+  },
+  "download": {
+    "url": "https://github.com/isaackimmi/cmpe-256-final-project/releases/download/places-2026-12-01-v1/places.sqlite.gz",
+    "sha256": "8dad69e6b592933ddb23cda7492db2c9fe18340218e1d7812d919d0f0ad6dd86",
+    "size_bytes": 71283938
+  },
+  "build": {
+    "code_revision": "6b8245a6de9fc7927ecaad8232fb867d7b62495e",
+    "commands": [
+      "python -m ml.data_pipeline",
+      "python -m backend.place_catalog build"
+    ],
+    "cleaned_poi_sha256": "db181973deb1b6eb1dac648afdbcf38044dd0cdcbddbb1e844f8fe1ce73a84a1",
+    "source_sha256": {
+      "pois.parquet": "895ab91f807e6474bad026fbd2e1521d66b2b297263e425c23116268356d0b21",
+      "metadata/metadata_all.parquet": "bd94d73c8443a18b5c7d31c0bd0b855cd141763b63841ee90646be1d73f9345e",
+      "region_labels.parquet": "98134206f3ae04366de219e181380a5c9c302873391ccc9109fa491fe9f11c59",
+      "travel_behaviors.parquet": "59d473611daca78404fda149832012562e11469cd0339094c92d2f86d4655034"
+    },
+    "policy": "Existing merged cleaning and place-export rules, unchanged; preserves non-English names. This is not a ranking checkpoint."
+  },
+  "provenance": {
+    "archive": "tripworld_provenance.zip",
+    "notice": "TripWorld is for non-commercial research. Redistribute the unmodified upstream notices/provenance with the database."
+  }
+}

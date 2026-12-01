@@ -24,6 +24,11 @@ npm run dev
 
 This installs the dependencies on first use, starts FastAPI and Next.js with reload, and connects them. Press Ctrl+C to stop both. The launcher checks the dependency files on subsequent runs. Use `PORT` to change the web port or `BACKEND_PORT` to change the API port.
 
+Setup also downloads and verifies the versioned past-place search database on
+first use (about 68 MiB compressed, 149 MiB installed). The same installation
+runs during Render builds; no manual database upload is required. See the
+[past-place setup](backend/README.md#past-place-search) for custom catalogs.
+
 Open [the app](http://localhost:3000) or [the frontend-to-backend health check](http://localhost:3000/api/health). A healthy response is `{"status":"ok"}`.
 
 For a single service, see the [frontend instructions](frontend/README.md) or [backend instructions](backend/README.md).

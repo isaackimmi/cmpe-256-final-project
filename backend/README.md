@@ -14,16 +14,36 @@ Open [the API docs](http://127.0.0.1:8000/docs) to try an endpoint, or [the heal
 
 ## Past-place search
 
-Place the shared database at `data/backend/places.sqlite`, or build it from
-`data/gold/pois_clean.parquet` using your ML environment from the repository root:
+`npm run dev` and the Render build install the versioned past-place database
+automatically. The compressed release is downloaded once, checked against the
+SHA-256 hashes and sizes in `artifacts/places.manifest.json`, and extracted to
+`data/backend/places.sqlite`. A matching cached database needs no download.
+No ML packages, manual upload, download URL setting, or persistent disk are needed.
+Download/validation failures stop setup without replacing the previous database.
+
+For backend-only setup, run from the repository root:
+
+```sh
+python -m backend.install_place_catalog
+```
+
+To build your own catalog from `data/gold/pois_clean.parquet`, use the ML
+environment from the repository root:
 
 ```sh
 python -m pip install duckdb
 python -m backend.place_catalog build
 ```
 
-Rebuild after changing the cleaned POIs. For a database stored elsewhere, set
-`TRIPWORLD_PLACES_DB` to its path before starting the backend.
+Rebuild after changing the cleaned POIs. For an operator-managed database, set
+`TRIPWORLD_PLACES_DB` to its path before running setup and starting the backend.
+The installer preserves that file and fails clearly if it is missing. It does
+not replace custom databases with the pinned release.
+
+The pinned release uses the merged cleaning/export rules and original Unicode
+names. It serves autocomplete only; this does not enable real model inference
+or change the recommendation service's history validation. See
+[release/build details](artifacts/PLACES.md).
 
 For dialog feedback, set `GEMINI_API_KEY` in the backend environment.
 `GEMINI_MODEL` defaults to `gemini-3.5-flash-lite`. Browsing requires no key.
