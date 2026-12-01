@@ -35,10 +35,13 @@ For a single service, see the [frontend instructions](frontend/README.md) or [ba
 
 ### Try the local planner
 
-The A1 planner opens with Kyoto and two sample Maui visits. Select **Find places**
-to see four Kyoto recommendations. Choose a row or pin to highlight the corresponding place.
-Pan or zoom to narrow the list to places in view. Panning outside Kyoto can
-produce an empty list.
+Destination search is ready from the bundled database. Past-place search requires
+the separate cleaned-POI database described in the backend setup. If the sample
+trip cannot load, choose **Start an empty trip** to browse destinations. The
+legacy sample trip resolves only when its sample POI IDs exist in the configured
+past-place catalog. Recommendations still use sample candidates and history IDs
+until the model-serving adapter is connected. Choose a row or pin to highlight a
+result; pan or zoom to narrow the list to places in view.
 
 Set `NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN` in `frontend/.env.local` to use the
 Mapbox street and dark basemaps. Without a token the local map uses MapLibre

@@ -193,7 +193,7 @@ async function offscreen(browser) {
   await p.getByRole('button', { name: 'Back to results', exact: true }).click(); await open(p);
   assert(await p.getByRole('button', { name: `Undo dislike for ${MUSEUM}`, exact: true }).count()); await close(p);
   await p.getByRole('button', { name: 'Edit trip', exact: true }).click(); await p.getByRole('button', { name: 'Change destination: Kyoto', exact: true }).click();
-  await p.getByRole('combobox', { name: 'Destination', exact: true }).fill('London'); await p.getByRole('option').filter({ hasText: 'London' }).click();
+  await p.getByRole('combobox', { name: 'Destination', exact: true }).fill('London'); await p.getByRole('option', { name: 'London United Kingdom', exact: true }).click();
   assert.equal(await p.getByRole('button', { name: 'Back to results', exact: true }).count(), 0);
   await p.getByRole('button', { name: 'Find places', exact: true }).click(); await open(p);
   assert.equal(await p.getByRole('radio', { checked: true }).count(), 0); assert.equal(await p.getByRole('button', { name: /^Undo / }).count(), 0);

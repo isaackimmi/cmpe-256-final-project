@@ -11,7 +11,7 @@ The workflow produces a list of places. The **Build itinerary** dialog does not 
 | Responsibility | Existing code | Backend integration |
 | --- | --- | --- |
 | HTTP request parsing and responses | `backend/routes/recommendations.py`, `backend/schemas/recommendations.py` | Keep routes thin; delegate candidate selection and formatting to `backend/services/recommendations.py`. |
-| Destination lookup and sample places | `backend/destination_catalog.py`, `backend/catalog.py` | SQLite serves real destination IDs; past-place search and recommendation candidates remain fixtures until model serving is ready. |
+| Destination lookup and sample places | `backend/destination_catalog.py`, `backend/place_catalog.py`, `backend/catalog.py` | SQLite serves real destinations and separately exported past places; recommendation candidates remain fixtures until model serving is ready. |
 | Stage 1 retrieval | `ml/retrieval/` | A future serving adapter retrieves destination candidates for the supplied visit history. |
 | User and locality features | `ml/features/`, `ml/ranking/features.py` | A future serving adapter assembles the request's features using the same transformations as training. |
 | Stage 2 trained ranking | `ml/ranking/inference.py` | Call reusable model inference through an adapter, not a shell subprocess or notebook. |

@@ -82,10 +82,14 @@ or Japanese/Thai word segmentation are added. For `q=Kyoto`, the first item is:
 {"id":"Q35765","name":"Kyoto","country":"Japan","canonical_name":"Osaka","canonical_metro_label":"Osaka (Keihanshin)","matched_alias":"Kyoto"}
 ```
 
-The picker displays the alias and broader metro area. Past-place search and
-recommendations remain sample-backed. Kyoto/Osaka (`Q35765`) and London (`Q84`)
+The picker displays the alias and broader metro area. Past-place search uses the
+separately built cleaned-POI catalog described above; recommendations remain sample-backed. Kyoto/Osaka (`Q35765`) and London (`Q84`)
 have `stub-v1` sample results; other valid destination IDs return 503 until model
 integration is ready. Unknown IDs return 422. Catalog coverage is not model coverage.
+The shared service still validates visit history against sample POIs; connecting
+cleaned-POI history to ranking belongs to the model-serving adapter. With no
+past-place database, use **Start an empty trip** to browse destinations; past-place
+search remains unavailable until its separate database is provisioned.
 
 `artifacts/tripworld_destinations.manifest.json` records source/checksum metadata;
 its `_purpose` field explains that it is not runtime configuration. The server
