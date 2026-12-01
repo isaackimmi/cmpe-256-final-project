@@ -1,13 +1,17 @@
-"""Destination-only search behavior, Unicode preservation, and atomic publishing."""
+"""Runtime search tests using a temporary copy of the bundled SQLite schema.
+
+No export tools or build dependencies are needed to run these API-layer tests.
+"""
 from pathlib import Path
 import sqlite3
-import subprocess
+import hashlib
+import json
+import shutil
+import zipfile
 import tempfile
 import unittest
-from unittest.mock import patch
 
-from backend.destination_catalog import Catalog, normalize
-from scripts.build_tripworld_catalog import build_database, publish_validated
+from backend.destination_catalog import Catalog, DEFAULT_DATABASE, normalize
 
 
 class DestinationCatalogTests(unittest.TestCase):
@@ -26,7 +30,28 @@ class DestinationCatalogTests(unittest.TestCase):
         mapping = {'metro_map':{'Q34600':'Q35765','old':'A','outside':'X'},
                    'labels':{'Q34600':'Kyoto','old':'Old Springfield','outside':'Outside City'},
                    'build_log':{'metro_definitions':{'Q35765':'Osaka (Keihanshin)'}}}
-        build_database(destinations,mapping,self.path)
+        # Reuse the released schema, replace only data in a private test copy.
+        # This fixture is independent of the deferred export/build scripts.
+        shutil.copyfile(DEFAULT_DATABASE,self.path)
+        db = sqlite3.connect(self.path)
+        try:
+            with db:
+                db.execute('DELETE FROM destination_aliases')
+                db.execute('DELETE FROM destinations')
+                for item in destinations:
+                    city = item['city_name'] or item['region_id']
+                    country = item['country_name']
+                    scope = mapping['build_log']['metro_definitions'].get(item['region_id'],city)
+                    db.execute('INSERT INTO destinations VALUES (?,?,?,?,?,?,?)',
+                               (item['region_id'],city,normalize(city),country,scope,int(item['city_name'] is None),item['source_trip_count']))
+                    db.execute('INSERT INTO destination_aliases(region_id,name,normalized_name,country_name,normalized_country,is_canonical) VALUES (?,?,?,?,?,1)',
+                               (item['region_id'],city,normalize(city),country,normalize(country or '')))
+                for region,name,country in [('Q35765','Kyoto','Japan'),('A','Old Springfield','United States')]:
+                    db.execute('INSERT INTO destination_aliases(region_id,name,normalized_name,country_name,normalized_country,is_canonical) VALUES (?,?,?,?,?,0)',
+                               (region,name,normalize(name),country,normalize(country)))
+                db.execute("INSERT INTO destination_search(destination_search) VALUES ('rebuild')")
+        finally:
+            db.close()
         self.catalog = Catalog(self.path)
 
     def tearDown(self):
@@ -86,19 +111,28 @@ class DestinationCatalogTests(unittest.TestCase):
         self.assertFalse(hasattr(self.catalog,'get_destination_candidates'))
 
 
-class PublicationTests(unittest.TestCase):
-    def test_validation_failure_preserves_existing_database(self):
-        with tempfile.TemporaryDirectory() as directory:
-            final = Path(directory)/'destinations.sqlite'
-            temporary = Path(directory)/'new.building'
-            final.write_bytes(b'previous validated artifact')
-            temporary.write_bytes(b'unvalidated artifact')
-            with patch('scripts.build_tripworld_catalog.subprocess.run',
-                       side_effect=subprocess.CalledProcessError(1,['verify'])):
-                with self.assertRaises(subprocess.CalledProcessError):
-                    publish_validated(temporary,final,['verify'])
-            self.assertEqual(final.read_bytes(),b'previous validated artifact')
-            self.assertFalse(temporary.exists())
+class ArtifactMetadataTests(unittest.TestCase):
+    def test_release_metadata_and_upstream_archive_match_packaged_files(self):
+        # The JSON is a checksum/review record; FastAPI does not load it.
+        directory = DEFAULT_DATABASE.parent
+        metadata = json.loads((directory/'tripworld_destinations.manifest.json').read_text())
+        self.assertTrue(metadata['_purpose'])
+        self.assertEqual(metadata['database']['sha256'],hashlib.sha256(DEFAULT_DATABASE.read_bytes()).hexdigest())
+        self.assertEqual(metadata['database']['size_bytes'],DEFAULT_DATABASE.stat().st_size)
+        archive = directory/metadata['provenance_archive']['file']
+        self.assertEqual(metadata['provenance_archive']['sha256'],hashlib.sha256(archive.read_bytes()).hexdigest())
+        with zipfile.ZipFile(archive) as contents:
+            self.assertIsNone(contents.testzip())
+            self.assertIn('README.md',contents.namelist())
+            self.assertIn('_scripts/00_build_metro_map.py',contents.namelist())
+            self.assertIn('ABOUT_THIS_ARCHIVE.txt',contents.namelist())
+            self.assertEqual(len(contents.namelist())-1,metadata['provenance_archive']['upstream_files'])
+            # This is the unmodified upstream inventory, not our annotated JSON.
+            upstream = json.loads(contents.read('MANIFEST.json'))
+            self.assertIn('files',upstream)
+        with sqlite3.connect(DEFAULT_DATABASE.as_uri()+'?mode=ro',uri=True) as db:
+            count = db.execute('SELECT count(*) FROM destinations').fetchone()[0]
+        self.assertEqual(count,metadata['counts']['destinations'])
 
 
 if __name__=='__main__':

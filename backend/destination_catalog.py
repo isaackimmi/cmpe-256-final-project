@@ -1,4 +1,10 @@
-"""Read-only destination autocomplete. POI/model integration is deferred."""
+"""RUNTIME QUERY LAYER: serve destination autocomplete from the bundled SQLite DB.
+
+Used by FastAPI routes/startup and independently by the export verifier. Reads
+canonical region IDs and published aliases; normalizes queries and paginates
+unique matches. No downloads, POI cleaning, model inference, or report files are
+required to serve requests.
+"""
 from __future__ import annotations
 
 from pathlib import Path
