@@ -28,7 +28,7 @@ export function TripResults({
   onEdit,
   resetBounds,
 }: Props) {
-  const { data, isFetching, isPaused, isError, isSuccess, refetch } = recommendations;
+  const { data, isFetching, isPaused, isError, isSuccess, error, refetch } = recommendations;
   const results = data?.results ?? [];
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -63,9 +63,11 @@ export function TripResults({
       )}
       {isError && (
         <div role="alert" className={plannerStyles.notice}>
-          {results.length
-            ? "Couldn’t update this map area. Showing the last available places."
-            : "Couldn’t load recommendations."}{" "}
+          {error && "status" in error && error.status === 409
+            ? error.message
+            : results.length
+              ? "Couldn’t update this map area. Showing the last available places."
+              : "Couldn’t load recommendations."}{" "}
           <Button variant="ghost" onClick={() => refetch()}>
             Try again
           </Button>

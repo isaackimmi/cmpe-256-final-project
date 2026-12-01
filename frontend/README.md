@@ -11,3 +11,28 @@ npm run dev
 ```
 
 Open [localhost:3000](http://localhost:3000). Set `MODEL_API_URL` in `.env.local` to the origin of the FastAPI instance to use. The example points to port 8000 on your machine.
+
+## Itinerary preferences
+
+Build itinerary opens the dialog. Like, Dislike and Undo are local edits; use
+Generate itinerary (then Update itinerary) to apply them. Close and Back to
+results preserve the session. Find places explicitly starts fresh. Map requests
+reuse the backend's accepted context without additional Gemini calls.
+
+## Checks and demo capture
+
+Run `npm test`, `npx tsc --noEmit`, and `npm run build` here. For opt-in browser
+integration checks, start Next.js and the real backend first, with
+`GEMINI_API_KEY` and `ITINERARY_SIGNING_KEY` configured on the backend. Then run:
+
+```sh
+QA_BASE_URL=http://127.0.0.1:3000 QA_OUTPUT_DIR=/tmp/itinerary-qa npm run test:e2e
+```
+
+This performs live generation calls through the app. It intercepts only explicitly
+labelled error and response-delay cases. `QA_MODE=edges`, `QA_MODE=offscreen`, or
+`QA_MODE=demos` selects a subset. The default runs all checks and records desktop
+and mobile demos. `QA_CHROMIUM` overrides the Chromium executable (default
+`/usr/bin/chromium`). Install Playwright's FFmpeg helper with
+`npx playwright install ffmpeg` before recording. Mobile checks use viewport and
+touch emulation. Do not enable HTTP traces containing keys or accepted tokens.

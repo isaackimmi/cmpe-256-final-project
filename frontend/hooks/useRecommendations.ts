@@ -8,12 +8,12 @@ import type {
   RecommendationResponse,
 } from "../lib/types";
 
-export function useRecommendations(request: RecommendationRequest | null) {
+export function useRecommendations(request: RecommendationRequest | null, accepted?: RecommendationResponse | null) {
   // A failed viewport request drops TanStack's placeholder. Retain the last
   // successful response for this trip so its pins survive retries as well.
   const tripKey =
     request &&
-    JSON.stringify([request.tripworld_region_id, request.visited_place_ids]);
+    JSON.stringify([request.session_id, request.tripworld_region_id, request.visited_place_ids, request.accepted_context]);
   const [last, setLast] = useState<{
     tripKey: string;
     data: RecommendationResponse;
@@ -37,13 +37,15 @@ export function useRecommendations(request: RecommendationRequest | null) {
 
   const data =
     query.data ??
-    (tripKey && last?.tripKey === tripKey ? last.data : undefined);
+    (tripKey && last?.tripKey === tripKey ? last.data : undefined) ??
+    (request ? accepted ?? undefined : undefined);
   return {
     data,
     isFetching: query.isFetching,
     isPaused: query.isPaused,
     isSuccess: query.isSuccess,
     isError: query.isError,
+    error: query.error,
     refetch: query.refetch,
   };
 }
