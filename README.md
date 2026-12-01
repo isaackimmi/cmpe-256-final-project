@@ -35,10 +35,13 @@ For a single service, see the [frontend instructions](frontend/README.md) or [ba
 
 ### Try the local planner
 
-The A1 planner opens with Kyoto and two sample Maui visits. Select **Find places**
-to see four Kyoto recommendations. Choose a row or pin to highlight the corresponding place.
-Pan or zoom to narrow the list to places in view. Panning outside Kyoto can
-produce an empty list.
+Destination search is ready from the bundled database. Past-place search requires
+the separate cleaned-POI database described in the backend setup. If the sample
+trip cannot load, choose **Start an empty trip** to browse destinations. The
+legacy sample trip resolves only when its sample POI IDs exist in the configured
+past-place catalog. Recommendations still use sample candidates and history IDs
+until the model-serving adapter is connected. Choose a row or pin to highlight a
+result; pan or zoom to narrow the list to places in view.
 
 Set `NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN` in `frontend/.env.local` to use the
 Mapbox street and dark basemaps. Without a token the local map uses MapLibre
@@ -56,13 +59,13 @@ See the [Render Blueprint reference](https://render.com/docs/blueprint-spec) and
 
 ### Current API contract
 
+Destination search uses the bundled SQLite catalog of 1,165 TripWorld regions.
 Past-place search uses a generated catalog from cleaned TripWorld POIs; see the
-[backend setup](backend/README.md#past-place-search). Destination search still uses sample fixtures.
-An empty query lists the relevant catalog. Both accept
+[backend setup](backend/README.md#past-place-search). An empty query lists the relevant catalog. Both accept
 `q`, `limit` (default 20, maximum 100), and `offset` (default 0).
 
 - `GET /places/search` searches past places across regions.
-- `GET /destinations/search` searches destination names.
+- `GET /destinations/search` searches real destination names, metro aliases, and country context.
 
 Both return `items` and `next_offset` (null on the last page). In the frontend,
 the search hooks use TanStack Query's `useInfiniteQuery` to request the first
@@ -72,17 +75,36 @@ page after typing settles and pass the returned offset for each subsequent page.
 bounds. Example body:
 
 ```json
-{"tripworld_region_id":"demo-kyoto","visited_place_ids":["a1-mamas","a1-golf"]}
+{"tripworld_region_id":"Q35765","visited_place_ids":["a1-mamas","a1-golf"]}
 ```
 
-The stub returns up to ten deterministic fixture results and model version
-`stub-v1`. For viewport searches, add a `bounds` object with numeric `west`,
+Kyoto searches return `Q35765`, the canonical Osaka (Keihanshin) region, with
+`name: "Kyoto"`, `canonical_name: "Osaka"`, and the matched alias/metro label.
+The picker shows that broader recommendation area. Canonical and alias searches
+return the same real region ID.
+
+Recommendations remain a sample service: Kyoto/Osaka (`Q35765`) and London
+(`Q84`) return up to ten deterministic fixtures with model version `stub-v1`.
+Other valid destinations return 503 with an availability message until model
+integration is ready; unknown destination IDs return 422. No real model inference
+is introduced by the destination-catalog integration. For viewport searches, add a `bounds` object with numeric `west`,
 `south`, `east`, and `north` fields. Bounds narrow the selected destination.
 
-`POST /feedback` is optional for this milestone and deferred.
+`POST /agent/feedback` handles explicit Generate/Update itinerary actions.
+Browsing reuses accepted feedback without calling Gemini; see the
+[feedback contract](docs/BACKEND_RECOMMENDATIONS_AND_AGENT.md).
 
 ### Frontend file naming
 
 Use PascalCase for React component files (`MapView.tsx`) and camelCase for
 hook files (`useSearch.ts`). Next.js route entry files follow its prescribed
 names, including `page.tsx`, `layout.tsx`, and `route.ts`.
+
+### Destination catalog artifact
+
+The validated 416 KiB database is tracked at
+`backend/artifacts/tripworld_destinations.sqlite`, with a small checksum manifest
+and the required upstream provenance ZIP alongside it. Render's existing Git
+deployment includes the artifact; no export tools or raw-data downloads are
+needed at startup. See the [backend instructions](backend/README.md#destination-catalog)
+for response fields, runtime tests, and source-data limitations.

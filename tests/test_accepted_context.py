@@ -16,7 +16,7 @@ class AcceptedContextTests(TestCase):
         key = patch.dict('os.environ', {'ITINERARY_SIGNING_KEY': 'unit-test-only-signing-secret-32-bytes'})
         key.start(); self.addCleanup(key.stop)
         self.client = TestClient(app); self.addCleanup(self.client.close)
-        self.base = dict(session_id='session-a', tripworld_region_id='demo-kyoto',
+        self.base = dict(session_id='session-a', tripworld_region_id='Q35765',
                          visited_place_ids=['a1-mamas', 'a1-golf'])
         self.payload = dict(**self.base, current_place_ids=['a1-kyocera', 'demo-market', 'demo-garden', 'a1-weekenders'],
                             feedback=[dict(place_id='a1-kyocera', vote='dislike'), dict(place_id='demo-market', vote='like')])
@@ -54,7 +54,7 @@ class AcceptedContextTests(TestCase):
 
     def test_tampering_and_cross_session_trip_history_rejected(self):
         token = self.generate()['accepted_context']
-        for changed in [dict(session_id='other'), dict(tripworld_region_id='demo-london'),
+        for changed in [dict(session_id='other'), dict(tripworld_region_id='Q84'),
                         dict(visited_place_ids=['a1-mamas']), dict(accepted_context='bad.' + token.split('.')[1]),
                         dict(accepted_context=token+'x')]:
             with self.subTest(changed=changed):

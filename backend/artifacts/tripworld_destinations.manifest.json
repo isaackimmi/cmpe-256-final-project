@@ -1,0 +1,34 @@
+{
+  "_purpose": "Provenance and checksums for the bundled destination SQLite artifact. This is review/release metadata, not API configuration or recommendation-model input.",
+  "database": {
+    "file": "tripworld_destinations.sqlite",
+    "schema_version": 2,
+    "size_bytes": 425984,
+    "sha256": "1a0d8b6a857dcb774b6dd1fd4c37f9b82bb98d7976dedb687babf732e472324c"
+  },
+  "source": {
+    "dataset": "CRUISEResearchGroup/TripWorld",
+    "revision": "254f142dfef42104783754019f7b7f4cfbf8d9a8",
+    "files": {
+      "travel_behaviors.parquet": "59d473611daca78404fda149832012562e11469cd0339094c92d2f86d4655034",
+      "region_labels.parquet": "98134206f3ae04366de219e181380a5c9c302873391ccc9109fa491fe9f11c59",
+      "metro_mapping_clean.json": "53086b8988147692f8e649f4df5c96b914cfe1b5c3c52f9d90807190b404066b"
+    }
+  },
+  "counts": {
+    "destinations": 1165,
+    "additional_metro_aliases": 344
+  },
+  "provenance_archive": {
+    "file": "tripworld_provenance.zip",
+    "sha256": "f0d02b10e61b459b4cbace244c10dc484cb4a53b58814cf0839b32895f4b49c8",
+    "upstream_files": 22,
+    "upstream_readme_git_blob": "51960ccbeeabff8c9d5126048149ae83d8737291",
+    "note": "The upstream README checksum in its MANIFEST is stale; the original build verified its pinned Git blob. Upstream content is not modified."
+  },
+  "validation": {
+    "source_destination_ids_match": true,
+    "published_aliases_match": true,
+    "reproducible_logical_sha256": "c8f4b5eb2e41a7c9aebad5d8606b1d7cfb647cb2047ff5d3b306303ce08a2656"
+  }
+}

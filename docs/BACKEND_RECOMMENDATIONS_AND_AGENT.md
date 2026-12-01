@@ -11,7 +11,7 @@ The workflow produces a list of places. The **Build itinerary** dialog does not 
 | Responsibility | Existing code | Backend integration |
 | --- | --- | --- |
 | HTTP request parsing and responses | `backend/routes/recommendations.py`, `backend/schemas/recommendations.py` | Keep routes thin; delegate candidate selection and formatting to `backend/services/recommendations.py`. |
-| Sample places and destination lookup | `backend/catalog.py` | Continue using fixtures until production catalog serving is ready. |
+| Destination lookup and sample places | `backend/destination_catalog.py`, `backend/place_catalog.py`, `backend/catalog.py` | SQLite serves real destinations and separately exported past places; recommendation candidates remain fixtures until model serving is ready. |
 | Stage 1 retrieval | `ml/retrieval/` | A future serving adapter retrieves destination candidates for the supplied visit history. |
 | User and locality features | `ml/features/`, `ml/ranking/features.py` | A future serving adapter assembles the request's features using the same transformations as training. |
 | Stage 2 trained ranking | `ml/ranking/inference.py` | Call reusable model inference through an adapter, not a shell subprocess or notebook. |
@@ -60,7 +60,7 @@ Pending local votes do not alter accepted ranking until generation succeeds. Kee
 
 The UI instead sends a destination region and selected past-place IDs. Connecting the two requires a serving adapter that:
 
-- Maps real API place/destination IDs to the catalog's canonical POI and region IDs. The `demo-*` and `a1-*` fixture IDs are not model IDs.
+- Maps real API place/destination IDs to the catalog's canonical POI and region IDs. Destination IDs are canonical TripWorld regions; `demo-*` and `a1-*` POI fixture IDs are not model IDs.
 - Builds a request-specific history and retrieves up to 100 candidates. Do not choose an unrelated dataset trip ID as a substitute for the visitor's history.
 - Produces the exact ordered feature matrix expected by the artifact, using training-compatible missing-value handling and feature provenance.
 - Loads the model and read-only serving data once, predicts finite scores, and returns candidates with their true model version.
@@ -119,7 +119,7 @@ Existing recommendation request:
 
 ```json
 {
-  "tripworld_region_id": "demo-kyoto",
+  "tripworld_region_id": "Q35765",
   "visited_place_ids": ["a1-mamas", "a1-golf"]
 }
 ```
@@ -165,7 +165,7 @@ The existing payload fields remain a starting point for explicit generation:
 ```json
 {
   "session_id": "browser-generated-session-id",
-  "tripworld_region_id": "demo-kyoto",
+  "tripworld_region_id": "Q35765",
   "visited_place_ids": ["a1-mamas", "a1-golf"],
   "current_place_ids": ["a1-kyocera", "demo-market", "demo-garden", "a1-weekenders"],
   "feedback": [
@@ -175,7 +175,7 @@ The existing payload fields remain a starting point for explicit generation:
 }
 ```
 
-These examples use this stack's current fixture IDs. Real model/destination integration must use canonical IDs consistently.
+These examples use real destination IDs and sample POI IDs. Model integration must replace the sample POIs with matching canonical POI IDs.
 
 Submit all pending votes only on explicit generation; an undone vote is omitted. A previously liked or disliked place may no longer be visible or in `current_place_ids`. Retain its vote and validate its ID against the full trusted destination/session pool, rather than the viewport. Reject duplicate votes/current IDs, foreign destinations, visited candidates, and genuinely ineligible IDs. Do not force an out-of-viewport liked place into viewport results.
 
@@ -242,7 +242,7 @@ Real ML serving, accounts/database persistence, chat, live research, scheduling,
 
 ## Implemented service boundaries
 
-`get_candidates` validates destination/history and returns the full pool. `rank_candidates` applies server-validated accepted adjustments and liked positions. `filter_viewport` applies bounds after ranking; the ten-result cutoff and `build_recommendations` follow. Destination validation stays centralized for PR #16.
+`get_candidates` validates destination/history and returns the full pool. `rank_candidates` applies server-validated accepted adjustments and liked positions. `filter_viewport` applies bounds after ranking; the ten-result cutoff and `build_recommendations` follow. Destination validation is centralized here and uses the SQLite catalog for both browsing and feedback. Unknown regions return 422; valid regions without sample candidates return 503 until real serving is available.
 
 The dialog has separate Generate/Update and Close controls. **Back to results** resumes an unchanged editor session; **Find places** starts fresh. Loading actions are disabled and show a spinner; reduced motion is supported. Pebble map markers preserve rank numbers and show hearts for accepted likes.
 
@@ -255,7 +255,7 @@ The dialog has separate Generate/Update and Close controls. **Back to results** 
 ```json
 {
   "session_id": "browser-generated-session-id",
-  "tripworld_region_id": "demo-kyoto",
+  "tripworld_region_id": "Q35765",
   "visited_place_ids": ["a1-mamas", "a1-golf"],
   "current_place_ids": ["a1-kyocera", "demo-market", "demo-garden", "a1-weekenders"],
   "feedback": [{"place_id": "a1-kyocera", "vote": "dislike"}]
