@@ -89,7 +89,7 @@ def ranking_data(tmp_path: Path) -> tuple[Path, Path, pd.DataFrame]:
     trips.to_parquet(gold / "trips_multicity.parquet", index=False)
     trips[["user_id", "fold"]].drop_duplicates().to_parquet(gold / "cv_folds.parquet", index=False)
     targets.to_parquet(gold / "trip_targets_exploded.parquet", index=False)
-    poi_stats.to_parquet(gold / "feat_poi_stats.parquet", index=False)
+    poi_stats.to_parquet(gold / "feat_poi_stats_fold0.parquet", index=False)
     pd.DataFrame(tastes).to_parquet(gold / "feat_user_locality_taste.parquet", index=False)
     path = gold / "candidates_hybrid_top100_fold0.parquet"
     rows = pd.DataFrame(candidates).sample(frac=1, random_state=42)
@@ -169,7 +169,7 @@ def test_rejects_invalid_candidates(ranking_data, corruption, message):
     [
         ("cv_folds.parquet", "fold", 4, "Gold trip fold disagrees"),
         ("trip_targets_exploded.parquet", "fold", 4, "Gold targets have an invalid fold"),
-        ("feat_poi_stats.parquet", "train_tourist_visits", 1000, "tourist counts outside held-out fold 0"),
+        ("feat_poi_stats_fold0.parquet", "train_tourist_visits", 1000, "tourist counts outside held-out fold 0"),
     ],
 )
 def test_rejects_gold_tables_from_an_inconsistent_split(ranking_data, filename, column, value, message):
@@ -285,3 +285,56 @@ def test_training_export_reload_top10_and_official_evaluator(ranking_data, tmp_p
         joblib.dump({**artifact, "features": artifact["features"][::-1]}, model_path)
         with pytest.raises(ValueError, match="feature names and ordering"):
             load_ranker(model_path)
+
+
+def test_fold_specific_paths_do_not_fall_back_to_shared_statistics(tmp_path):
+    from ml.ranking.features import feature_paths
+
+    assert feature_paths(tmp_path, 0)['poi_stats'].name == 'feat_poi_stats_fold0.parquet'
+    assert feature_paths(tmp_path, 2)['poi_stats'].name == 'feat_poi_stats_fold2.parquet'
+
+
+def test_inference_uses_saved_model_fold(tmp_path, monkeypatch):
+    from ml.ranking import inference
+
+    # An old shared file must not hide a missing file for the model's fold.
+    (tmp_path / 'feat_poi_stats.parquet').write_bytes(b'legacy file')
+    monkeypatch.setattr(inference, 'load_ranker',
+                        lambda _: {'features': [], 'evaluation': {'fold': 2}})
+    with pytest.raises(FileNotFoundError, match='feat_poi_stats_fold2.parquet'):
+        inference.rank_candidates(tmp_path / 'candidates.parquet', tmp_path / 'model.joblib', gold_dir=tmp_path)
+
+
+def test_inference_rejects_model_without_feature_fold(tmp_path, monkeypatch):
+    from ml.ranking import inference
+
+    monkeypatch.setattr(inference, 'load_ranker', lambda _: {'features': []})
+    with pytest.raises(ValueError, match='valid feature fold'):
+        inference.rank_candidates(tmp_path / 'candidates.parquet', tmp_path / 'model.joblib', gold_dir=tmp_path)
+
+
+
+def test_removed_columns_do_not_reach_ranker(ranking_data):
+    gold, path, _ = ranking_data
+    excluded = {"tourist_ratio", "dist_to_center_km", "dest_cat_supply_share", "dest_city_total_pois",
+                "log_n_users", "was_available_in_history"}
+    train_before, val_before, features = train_ranker.load_joined_matrix(path, 0, 5, gold_dir=gold)
+    assert excluded.isdisjoint(features)
+    assert excluded.isdisjoint(train_before.columns)
+    assert excluded.isdisjoint(val_before.columns)
+
+    # The columns remain accepted in upstream files; their values cannot affect
+    # either training or inference matrices through the model feature list.
+    stats_path = gold / "feat_poi_stats_fold0.parquet"
+    stats = pd.read_parquet(stats_path)
+    for column in excluded - {"was_available_in_history"}:
+        stats[column] = np.nan
+    stats.to_parquet(stats_path, index=False)
+    taste_path = gold / "feat_user_locality_taste.parquet"
+    taste = pd.read_parquet(taste_path)
+    taste["was_available_in_history"] = False
+    taste.to_parquet(taste_path, index=False)
+    train_after, val_after, features_after = train_ranker.load_joined_matrix(path, 0, 5, gold_dir=gold)
+    assert features_after == features
+    pd.testing.assert_frame_equal(train_before, train_after)
+    pd.testing.assert_frame_equal(val_before, val_after)
