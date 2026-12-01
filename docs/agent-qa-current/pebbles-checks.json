@@ -1,0 +1,42 @@
+[
+  {
+    "mode": "desktop",
+    "ids": [
+      "demo-garden",
+      "demo-market",
+      "a1-weekenders"
+    ],
+    "touchTarget": 44,
+    "rankAgreement": true,
+    "selectedMarker": true,
+    "acceptedLikeHeart": true,
+    "pendingLikeHasNoHeart": true,
+    "loadingButtonDisabled": true,
+    "disabledOpacity": 0.5,
+    "slidingProgressRemoved": true,
+    "noDuplicateRequest": true,
+    "reducedMotion": true,
+    "liveStatus": 200,
+    "simulation": "Real response delivery delayed 1.8s for a readable loading preview; no delay added to app"
+  },
+  {
+    "mode": "mobile",
+    "ids": [
+      "demo-garden",
+      "demo-market",
+      "a1-weekenders"
+    ],
+    "touchTarget": 44,
+    "rankAgreement": true,
+    "selectedMarker": true,
+    "acceptedLikeHeart": true,
+    "pendingLikeHasNoHeart": true,
+    "loadingButtonDisabled": true,
+    "disabledOpacity": 0.5,
+    "slidingProgressRemoved": true,
+    "noDuplicateRequest": true,
+    "reducedMotion": true,
+    "liveStatus": 200,
+    "simulation": "Real response delivery delayed 1.8s for a readable loading preview; no delay added to app"
+  }
+]
