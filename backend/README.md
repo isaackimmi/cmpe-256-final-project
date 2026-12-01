@@ -12,6 +12,19 @@ python3.12 -m venv .venv
 
 Open [the API docs](http://127.0.0.1:8000/docs) to try an endpoint, or [the health endpoint](http://127.0.0.1:8000/health) to check the service.
 
+## Past-place search
+
+Place the shared database at `data/backend/places.sqlite`, or build it from
+`data/gold/pois_clean.parquet` using your ML environment from the repository root:
+
+```sh
+python -m pip install duckdb
+python -m backend.place_catalog build
+```
+
+Rebuild after changing the cleaned POIs. For a database stored elsewhere, set
+`TRIPWORLD_PLACES_DB` to its path before starting the backend.
+
 For dialog feedback, set `GEMINI_API_KEY` in the backend environment.
 `GEMINI_MODEL` defaults to `gemini-3.5-flash-lite`. Browsing requires no key.
 See the [feedback API contract and request diagrams](../docs/BACKEND_RECOMMENDATIONS_AND_AGENT.md).

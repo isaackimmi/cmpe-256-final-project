@@ -51,7 +51,9 @@ See the [Render Blueprint reference](https://render.com/docs/blueprint-spec) and
 
 ### Current API contract
 
-The two catalog searches currently use sample fixtures. An empty query lists the catalog. Both accept
+Past-place search uses a generated catalog from cleaned TripWorld POIs; see the
+[backend setup](backend/README.md#past-place-search). Destination search still uses sample fixtures.
+An empty query lists the relevant catalog. Both accept
 `q`, `limit` (default 20, maximum 100), and `offset` (default 0).
 
 - `GET /places/search` searches past places across regions.
