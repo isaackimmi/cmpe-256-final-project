@@ -94,6 +94,8 @@ export default function Home() {
             previewDestinationId={destination?.id ?? null}
             onReset={bounds ? searchWholeDestination : undefined}
             selectedId={selected?.id ?? null}
+            likedPlaceIds={Object.entries(session?.acceptedVotes ?? {})
+              .filter(([, vote]) => vote === "like").map(([id]) => id)}
             onSelect={setSelectedId}
             onBoundsChange={changeBounds}
             theme={theme}

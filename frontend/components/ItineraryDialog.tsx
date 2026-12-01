@@ -79,14 +79,11 @@ export function ItineraryDialog({ destination, results, votes, acceptedVotes, na
           </section>}
         </ScrollArea>
         <footer className="grid min-w-0 gap-2 pt-3">
-          <div className={`h-0.5 overflow-hidden rounded-full ${busy ? "bg-(--tint)" : ""}`} aria-hidden="true">
-            {busy && <div className="itinerary-progress h-full rounded-full bg-(--blue)" />}
-          </div>
           <span role="status" className="min-h-10 text-sm text-(--muted)">
             {busy ? "Applying your preferences. Your current places stay visible." : dirty ? "You have preferences waiting to be applied." : summary ?? "Your preferences are applied only when you generate."}
           </span>
           {error && <Alert>{error} <Button variant="outline" disabled={busy} onClick={retry}>Retry</Button></Alert>}
-          <Button className={`${plannerStyles.primaryButton} ${busy ? "disabled:opacity-100" : ""}`}
+          <Button className={plannerStyles.primaryButton}
             aria-busy={busy} disabled={busy || !canGenerate} onClick={generate}>
             {busy && <LoaderCircle aria-hidden="true" className="itinerary-spinner size-4" />}
             {busy ? (generated ? "Updating itinerary…" : "Generating itinerary…") : (generated ? "Update itinerary" : "Generate itinerary")}

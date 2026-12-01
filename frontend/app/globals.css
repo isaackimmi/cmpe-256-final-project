@@ -71,18 +71,9 @@
 .itinerary-spinner {
   animation: itinerary-spin 0.9s linear infinite;
 }
-.itinerary-progress {
-  width: 40%;
-  animation: itinerary-progress 1.5s ease-in-out infinite;
-}
 @keyframes itinerary-spin {
   to { transform: rotate(360deg); }
 }
-@keyframes itinerary-progress {
-  from { transform: translateX(-100%); }
-  to { transform: translateX(350%); }
-}
 @media (prefers-reduced-motion: reduce) {
-  .itinerary-spinner, .itinerary-progress { animation: none; }
-  .itinerary-progress { width: 100%; opacity: 0.55; }
+  .itinerary-spinner { animation: none; }
 }
