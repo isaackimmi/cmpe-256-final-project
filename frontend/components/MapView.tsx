@@ -5,7 +5,7 @@ import * as Mapbox from "react-map-gl/mapbox";
 import * as MapLibre from "react-map-gl/maplibre";
 import { MapLoading } from "./MapLoading";
 import { Button } from "./ui/Button";
-import { Crosshair, Minus, Plus } from "lucide-react";
+import { Crosshair, Heart, Minus, Plus } from "lucide-react";
 import { atlasCoordinate, atlases } from "./map/atlas";
 import { showTrip, viewportBounds, type Camera } from "./map/camera";
 import type { Bounds, Recommendation } from "../lib/types";
@@ -23,6 +23,7 @@ interface MapViewProps {
   bounded: boolean;
   receivedResults: boolean;
   selectedId: string | null;
+  likedPlaceIds?: string[];
   onSelect: (id: string) => void;
   onBoundsChange: (bounds: Bounds) => void;
   theme: "light" | "dark";
@@ -44,6 +45,7 @@ export default function MapView({
   bounded,
   receivedResults,
   selectedId,
+  likedPlaceIds = [],
   onSelect,
   onBoundsChange,
   theme,
@@ -159,28 +161,26 @@ export default function MapView({
           key={place.id}
           longitude={place.lng}
           latitude={place.lat}
-          anchor="bottom"
+          anchor="center"
           style={{ zIndex: selectedId === place.id ? 2 : 1 }}
         >
           <Button
             variant="ghost"
             size="icon"
-            className="map-pin p-0 hover:bg-transparent [&_svg]:size-full"
+            className="map-pin p-0 hover:bg-transparent"
             type="button"
             aria-label={`Select ${place.name} on map`}
             aria-pressed={selectedId === place.id}
+            aria-description={likedPlaceIds.includes(place.id) ? "Liked place" : undefined}
+            data-liked={likedPlaceIds.includes(place.id)}
             onClick={() => onSelect(place.id)}
           >
-            <svg viewBox="7 0 40 46" aria-hidden="true">
-              <circle cx="27" cy="46" r="25" className="pin-halo" />
-              <path
-                d="M27 43C23 37 10 27 10 16a17 17 0 1 1 34 0c0 11-13 21-17 27Z"
-                transform="translate(0 3)"
-              />
-              <text x="27" y="24" textAnchor="middle">
-                {place.rank}
-              </text>
-            </svg>
+            <span className="map-pebble">{place.rank}</span>
+            {likedPlaceIds.includes(place.id) && (
+              <span className="map-pebble-heart" aria-hidden="true">
+                <Heart className="size-2.5" fill="currentColor" />
+              </span>
+            )}
           </Button>
         </Marker>
       ))}

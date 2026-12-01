@@ -10,6 +10,7 @@ import { Button } from "./ui/Button";
 import { plannerStyles } from "./plannerStyles";
 
 type Props = {
+  itinerary: React.ReactNode;
   destination: string;
   recommendations: ReturnType<typeof useRecommendations>;
   selected?: Recommendation;
@@ -19,6 +20,7 @@ type Props = {
 };
 
 export function TripResults({
+  itinerary,
   destination,
   recommendations,
   selected,
@@ -26,7 +28,7 @@ export function TripResults({
   onEdit,
   resetBounds,
 }: Props) {
-  const { data, isFetching, isPaused, isError, isSuccess, refetch } = recommendations;
+  const { data, isFetching, isPaused, isError, isSuccess, error, refetch } = recommendations;
   const results = data?.results ?? [];
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -53,6 +55,7 @@ export function TripResults({
             : `For your visit to ${destination}`}
         {isFetching && !results.length && <span className="sr-only"> Finding places…</span>}
       </div>
+      <div className="mt-2 mb-4">{itinerary}</div>
       {resetBounds && (
         <Button variant="outline" className="mb-3 border-(--edge) text-(--blue)!" onClick={resetBounds}>
           <Crosshair size={14} /> Search whole destination
@@ -60,9 +63,11 @@ export function TripResults({
       )}
       {isError && (
         <div role="alert" className={plannerStyles.notice}>
-          {results.length
-            ? "Couldn’t update this map area. Showing the last available places."
-            : "Couldn’t load recommendations."}{" "}
+          {error && "status" in error && error.status === 409
+            ? error.message
+            : results.length
+              ? "Couldn’t update this map area. Showing the last available places."
+              : "Couldn’t load recommendations."}{" "}
           <Button variant="ghost" onClick={() => refetch()}>
             Try again
           </Button>

@@ -30,6 +30,8 @@ export interface RecommendationRequest {
   visited_place_ids: string[];
   tripworld_region_id: string;
   bounds?: Bounds;
+  session_id?: string;
+  accepted_context?: string;
 }
 
 export interface Recommendation extends Place {
@@ -40,4 +42,17 @@ export interface Recommendation extends Place {
 export interface RecommendationResponse {
   results: Recommendation[];
   model_version: string;
+}
+
+export type Vote = "like" | "dislike";
+export interface FeedbackRequest extends RecommendationRequest {
+  session_id: string;
+  current_place_ids: string[];
+  feedback: { place_id: string; vote: Vote }[];
+}
+export interface FeedbackResponse extends RecommendationResponse {
+  accepted_context: string;
+  added_place_ids: string[];
+  removed_place_ids: string[];
+  update_summary: string;
 }
