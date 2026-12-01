@@ -1,24 +1,23 @@
 "use client";
 
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { TripHeader } from "../components/TripHeader";
 import { PlannerLoading } from "../components/PlannerLoading";
-import {
-  Sidebar,
-  SidebarContent,
-} from "../components/ui/Sidebar";
+import { Sidebar, SidebarContent } from "../components/ui/Sidebar";
+import { ItineraryDialog } from "../components/ItineraryDialog";
 import { TripResults } from "../components/TripResults";
 import { TripSetup } from "../components/TripSetup";
 import { MapLoading } from "../components/MapLoading";
 import { Button } from "../components/ui/Button";
 import { useDemoTrip } from "../hooks/useDemoTrip";
 import { useRecommendations } from "../hooks/useRecommendations";
+import { sessionRequest, useItinerarySession } from "../hooks/useItinerarySession";
+import { tripIdentity } from "../lib/itinerary";
 import { useTheme } from "../hooks/useTheme";
 import type {
   Bounds,
   Destination,
   Place,
-  RecommendationRequest,
 } from "../lib/types";
 
 const MapView = lazy(() => import("../components/MapView"));
@@ -32,26 +31,48 @@ export default function Home() {
   const trip = editedTrip ?? demo.data ?? { destination: null, visited: [] };
   const { destination, visited } = trip;
   const [restoreSubmitFocus, setRestoreSubmitFocus] = useState(false);
-  const [request, setRequest] = useState<RecommendationRequest | null>(null);
+  const itinerary = useItinerarySession();
+  const { session } = itinerary;
+  const [editing, setEditing] = useState(false);
+  const [bounds, setBounds] = useState<Bounds | undefined>();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [cameraRevision, setCameraRevision] = useState(0);
-  const recommendations = useRecommendations(request);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const request = useMemo(() => session ? sessionRequest(session, bounds) : null,
+    [session, bounds]);
+  const recommendations = useRecommendations(request, session?.accepted);
   const results = recommendations.data?.results ?? [];
-  const selected =
-    results.find((place) => place.id === selectedId) ?? results[0];
+  const selected = results.find(place => place.id === selectedId) ?? results[0];
 
   function startTrip() {
     if (!destination || !visited.length) return;
+    itinerary.begin({ tripworld_region_id: destination.id, visited_place_ids: visited.map(place => place.id) });
+    setBounds(undefined);
     setSelectedId(null);
-    setCameraRevision((revision) => revision + 1);
-    setRequest({
-      tripworld_region_id: destination.id,
-      visited_place_ids: visited.map((place) => place.id),
-    });
+    setDialogOpen(false);
+    setEditing(false);
+    setCameraRevision(revision => revision + 1);
   }
 
-  function changeBounds(bounds: Bounds) {
-    setRequest((current) => current && { ...current, bounds });
+  function updateTrip(next: Trip) {
+    if (tripIdentity(next.destination?.id, next.visited.map(p => p.id)) !==
+        tripIdentity(destination?.id, visited.map(p => p.id))) {
+      itinerary.clear();
+      setBounds(undefined);
+      setDialogOpen(false);
+      setSelectedId(null);
+    }
+    setEditedTrip(next);
+  }
+
+  function changeBounds(next: Bounds) {
+    if (dialogOpen || editing || !session || JSON.stringify(next) === JSON.stringify(bounds)) return;
+    setBounds(next);
+  }
+
+  function searchWholeDestination() {
+    setBounds(undefined);
+    setCameraRevision(revision => revision + 1);
   }
 
   return (
@@ -66,13 +87,15 @@ export default function Home() {
         <Suspense fallback={<MapLoading />}>
           <MapView
             cameraRevision={cameraRevision}
-            receivedResults={recommendations.isSuccess}
+            receivedResults={!!recommendations.data}
             bounded={Boolean(request?.bounds)}
             results={request ? results : []}
             destinationId={request?.tripworld_region_id ?? null}
             previewDestinationId={destination?.id ?? null}
-            onReset={request?.bounds ? startTrip : undefined}
+            onReset={bounds ? searchWholeDestination : undefined}
             selectedId={selected?.id ?? null}
+            likedPlaceIds={Object.entries(session?.acceptedVotes ?? {})
+              .filter(([, vote]) => vote === "like").map(([id]) => id)}
             onSelect={setSelectedId}
             onBoundsChange={changeBounds}
             theme={theme}
@@ -86,26 +109,50 @@ export default function Home() {
         aria-label="Trip planner"
       >
         <SidebarContent className="gap-0 flex-none">
-          {request && destination ? (
+          {session && !editing && destination ? (
             <TripResults
               destination={destination.name}
               recommendations={recommendations}
+              itinerary={
+                <ItineraryDialog
+                  destination={destination.name}
+                  results={results}
+                  votes={session.votes}
+                  acceptedVotes={session.acceptedVotes}
+                  names={session.names}
+                  generated={!!session.accepted}
+                  dirty={itinerary.dirty}
+                  summary={session.accepted ? `${results.length} places in this view.` : undefined}
+                  enabled={!!recommendations.data && !recommendations.isFetching}
+                  open={dialogOpen}
+                  setOpen={setDialogOpen}
+                  busy={itinerary.busy}
+                  error={itinerary.error}
+                  canGenerate={!session.accepted || itinerary.dirty || recommendations.isError}
+                  change={itinerary.stage}
+                  generate={() => itinerary.generate(results, bounds)}
+                  retry={itinerary.retry}
+                />
+              }
               selected={selected}
               onSelect={setSelectedId}
               onEdit={() => {
+                setDialogOpen(false);
                 setRestoreSubmitFocus(true);
-                setRequest(null);
-                setSelectedId(null);
+                setEditing(true);
               }}
-              resetBounds={request.bounds ? startTrip : undefined}
+              resetBounds={bounds ? searchWholeDestination : undefined}
             />
           ) : !editedTrip && demo.isPending && !demo.isPaused ? (
             <PlannerLoading />
-          ) : !editedTrip && (demo.isError || (demo.isPending && demo.isPaused)) ? (
+          ) : !editedTrip &&
+            (demo.isError || (demo.isPending && demo.isPaused)) ? (
             <section>
               <h1>Plan your visit</h1>
               {demo.isPaused ? (
-                <p role="status">The sample trip will load when you’re online.</p>
+                <p role="status">
+                  The sample trip will load when you’re online.
+                </p>
               ) : (
                 <>
                   <p role="alert">We couldn’t load the sample trip.</p>
@@ -127,13 +174,14 @@ export default function Home() {
               destination={destination}
               onInteract={() => setEditedTrip((current) => current ?? trip)}
               setVisited={(next) =>
-                setEditedTrip({ destination, visited: next })
+                updateTrip({ destination, visited: next })
               }
               setDestination={(next) =>
-                setEditedTrip({ destination: next, visited })
+                updateTrip({ destination: next, visited })
               }
               submit={startTrip}
               autoFocusSubmit={restoreSubmitFocus}
+              resume={session ? () => setEditing(false) : undefined}
             />
           )}
         </SidebarContent>

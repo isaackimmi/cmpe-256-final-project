@@ -18,6 +18,7 @@ type Props = {
   onInteract: () => void;
   submit: () => void;
   autoFocusSubmit: boolean;
+  resume?: () => void;
 };
 
 export function TripSetup({
@@ -28,6 +29,7 @@ export function TripSetup({
   onInteract,
   submit,
   autoFocusSubmit,
+  resume,
 }: Props) {
   const [placeText, setPlaceText] = useState("");
   const [destinationText, setDestinationText] = useState("");
@@ -148,6 +150,11 @@ export function TripSetup({
           </ul>
         </ScrollArea>
       </section>
+      {resume && (
+        <Button variant="outline" className="mb-2 w-full" onClick={resume}>
+          Back to results
+        </Button>
+      )}
       <Button
         className={plannerStyles.primaryButton}
         autoFocus={autoFocusSubmit}

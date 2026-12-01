@@ -66,3 +66,14 @@
     @apply mt-1.5 mb-[13px] text-sm leading-[1.45] text-(--muted);
   }
 }
+
+/* Indeterminate generation feedback; existing results remain readable. */
+.itinerary-spinner {
+  animation: itinerary-spin 0.9s linear infinite;
+}
+@keyframes itinerary-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .itinerary-spinner { animation: none; }
+}
