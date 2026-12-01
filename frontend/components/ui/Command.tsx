@@ -25,11 +25,12 @@ function Command({
 
 function CommandInput({
   className,
-  id,
+  labelId,
   expanded,
   ...props
 }: React.ComponentProps<typeof CommandPrimitive.Input> & {
   expanded: boolean;
+  labelId: string;
 }) {
   return (
     <InputGroup className={cn(plannerStyles.field, "focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-(--blue)")}>
@@ -47,8 +48,7 @@ function CommandInput({
       >
         <InputGroupInput
           className="h-auto min-h-[41px] rounded-none p-0! text-[15px] text-(--ink) placeholder:text-(--muted) focus-visible:outline-none! max-[700px]:text-base"
-          id={id}
-          aria-labelledby={id + "-label"}
+          aria-labelledby={labelId}
           aria-expanded={expanded}
           {...(expanded ? {} : { "aria-controls": undefined })}
         />
