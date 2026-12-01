@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { UseInfiniteQueryResult } from "@tanstack/react-query";
 import { SEARCH_TERM_MAX_LENGTH } from "../hooks/useSearch";
 import { plannerStyles } from "./plannerStyles";
@@ -31,6 +31,12 @@ export function SearchField<T extends Option>(props: Props<T>) {
   const { items, text, setText, onSelect, detail } = props;
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
+  const [inputId, setInputId] = useState<string>();
+  const bindInput = useCallback((node: HTMLInputElement | null) => {
+    input.current = node;
+    // Keep cmdk's generated ID and associate our visible label with it.
+    if (node) setInputId(node.id);
+  }, []);
   const { expanded, onOpenChange: setOpen } = props;
 
   const sentinel = useRef<HTMLDivElement>(null);
@@ -70,15 +76,15 @@ export function SearchField<T extends Option>(props: Props<T>) {
       <Label
         className={props.hideLabel ? "sr-only" : plannerStyles.label}
         id={id + "-label"}
-        htmlFor={id}
+        htmlFor={inputId}
       >
         {props.label}
       </Label>
       <CommandInput
         maxLength={SEARCH_TERM_MAX_LENGTH}
         autoFocus={props.autoFocus}
-        ref={input}
-        id={id}
+        ref={bindInput}
+        labelId={id + "-label"}
         aria-label={props.label}
         expanded={expanded}
         value={text}
