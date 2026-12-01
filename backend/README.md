@@ -21,3 +21,10 @@ least 32 bytes), shared across backend workers and stable across restarts. It
 signs a 24-hour accepted-preference context, allowing viewport browsing without
 Gemini. Keep this secret separate from `GEMINI_API_KEY`. Ordinary token-free
 browsing needs neither key. Never use a `NEXT_PUBLIC_` name for either secret.
+
+The Render Blueprint generates the signing secret on provisioning. For an
+existing Render service, configure it before enabling generation. Locally,
+export `ITINERARY_SIGNING_KEY` and `GEMINI_API_KEY` in the shell before starting
+the launcher; backend environment files are not automatically loaded. To create
+a signing key, use `python -c 'import secrets; print(secrets.token_urlsafe(48))'`
+and save the result in your secret manager. Keep the same value across workers.
