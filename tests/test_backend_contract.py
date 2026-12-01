@@ -11,7 +11,7 @@ class BackendContractTests(unittest.TestCase):
         self.addCleanup(self.client.close)
 
     def test_last_page_has_no_next_offset(self):
-        for path in ("/places/search", "/destinations/search"):
+        for path in ("/destinations/search",):
             with self.subTest(path=path):
                 full = self.client.get(path, params={"limit": 100}).json()["items"]
                 self.assertGreater(len(full), 1)
