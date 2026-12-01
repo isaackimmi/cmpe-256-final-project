@@ -1,5 +1,11 @@
 # Stage 2: Personalized Ranking — Architecture & Implementation Plan
 
+## Current implementation
+
+Stage 2 has two entry points. The offline path consumes Person 2's Parquet export, validates the Gold fold and feature tables, and fits a LightGBM ranker using one query per trip. It scores the holdout in batches and can publish a run bundle with the Stage 1 comparison, model and provenance. The request path loads catalog and model assets at startup, computes category affinity from known past visits, checks destination and viewport eligibility, and returns the planner's ordered Top 10 response. A deterministic fallback handles empty history and unavailable or incompatible model assets. The ranker can generate a local explanation through LightGBM feature contributions or state the explicit category preference used in ordering.
+
+The original proposal follows below. Its Optuna, CatBoost, itinerary and feedback sections describe design work. Current interfaces, commands and team dependencies are in the [runbook](README.md) and [integration contract](RANKING_INTEGRATION_CONTRACT.md).
+
 **Project:** CMPE 256 Final Project — Trip Location Recommender  
 **Owner:** Person #3 — Ranking and Explainability  
 **Version:** 1.0 — Proposed Architecture  

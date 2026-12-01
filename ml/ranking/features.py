@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 import duckdb
@@ -57,6 +58,11 @@ INTEGER_TYPES = {
     "TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT",
     "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT", "UHUGEINT",
 }
+
+
+def sha256_file(path: Path) -> str:
+    with path.open("rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest()
 
 
 def feature_paths(gold_dir: Path, val_fold: int) -> dict[str, Path]:
@@ -226,6 +232,57 @@ def audit_candidates(
         raise ValueError("No candidates found.")
 
 
+def matrix_query(
+    schema: dict[str, str],
+    feature_cols: list[str],
+    *,
+    selected_trips: str | None = None,
+    legacy_imputation: bool = False,
+    exclude_training_user: bool = False,
+    include_baseline: bool = False,
+    include_labels: bool = True,
+) -> str:
+    """Build one row per candidate, adding labels only for a selected training split."""
+    expressions = {name: f"c.{name}" for name in CANDIDATE_FEATURES}
+    for source, defaults in (("ps", POI_DEFAULTS), ("ut", TASTE_DEFAULTS)):
+        for name, default in defaults.items():
+            number = f"TRY_CAST({source}.{name} AS FLOAT)"
+            expressions[name] = f"CASE WHEN isfinite({number}) THEN {number} ELSE {default} END"
+    retrieval = retrieval_expressions(schema)
+    for name in OPTIONAL_FEATURES:
+        expression = retrieval.get(name, "NULL")
+        expressions[name] = f"COALESCE({expression}, 0.0)" if legacy_imputation else expression
+
+    label = ""
+    split_joins = ""
+    if selected_trips is not None:
+        split_joins = f"JOIN {selected_trips} s ON c.trip_id = s.trip_id"
+        if include_labels:
+            label = ", (y.poi_id IS NOT NULL)::TINYINT AS label"
+            split_joins += """
+                LEFT JOIN targets y ON c.trip_id = y.trip_id AND c.poi_id = y.poi_id AND c.fold = y.fold
+            """
+    if exclude_training_user and "log_train_tourist_visits" in feature_cols:
+        split_joins += """
+            JOIN trips t ON c.trip_id = t.trip_id
+            LEFT JOIN train_user_targets u ON t.user_id = u.user_id AND c.poi_id = u.poi_id
+        """
+        expressions["log_train_tourist_visits"] = (
+            "LN(1.0 + GREATEST(COALESCE(ps.train_tourist_visits, 0) - COALESCE(u.n_visits, 0), 0))"
+        )
+    columns = ", ".join(f"CAST({expressions[name]} AS FLOAT) AS {name}" for name in feature_cols)
+    baseline = ", c.stage1_score::DOUBLE AS baseline_score" if include_baseline else ""
+    return f"""
+        SELECT c.trip_id::BIGINT AS trip_id, c.poi_id {label}{baseline}, {columns}
+        FROM candidates c
+        {split_joins}
+        JOIN poi_catalog p ON c.poi_id = p.poi_id
+        LEFT JOIN poi_stats ps ON c.poi_id = ps.poi_id
+        LEFT JOIN user_taste ut ON c.trip_id = ut.trip_id AND p.venue_schema = ut.venue_schema
+        ORDER BY c.trip_id, c.stage1_rank, c.poi_id
+    """
+
+
 def assemble_matrix(
     con: duckdb.DuckDBPyConnection,
     schema: dict[str, str],
@@ -233,31 +290,9 @@ def assemble_matrix(
     *,
     selected_trips: str | None = None,
     legacy_imputation: bool = False,
+    exclude_training_user: bool = False,
 ) -> pd.DataFrame:
-    """Assemble one row per candidate. A selected training split also gets binary relevance."""
-    expressions = {name: f"c.{name}" for name in CANDIDATE_FEATURES}
-    expressions.update({name: f"COALESCE(ps.{name}::FLOAT, {default})" for name, default in POI_DEFAULTS.items()})
-    expressions.update({name: f"COALESCE(ut.{name}::FLOAT, {default})" for name, default in TASTE_DEFAULTS.items()})
-    retrieval = retrieval_expressions(schema)
-    for name in OPTIONAL_FEATURES:
-        expression = retrieval.get(name, "NULL")
-        expressions[name] = f"COALESCE({expression}, 0.0)" if legacy_imputation else expression
-
-    columns = ", ".join(f"CAST({expressions[name]} AS FLOAT) AS {name}" for name in feature_cols)
-    label = ""
-    split_joins = ""
-    if selected_trips is not None:
-        label = ", (y.poi_id IS NOT NULL)::TINYINT AS label"
-        split_joins = f"""
-            JOIN {selected_trips} s ON c.trip_id = s.trip_id
-            LEFT JOIN targets y ON c.trip_id = y.trip_id AND c.poi_id = y.poi_id AND c.fold = y.fold
-        """
-    return con.execute(f"""
-        SELECT c.trip_id::BIGINT AS trip_id, c.poi_id {label}, {columns}
-        FROM candidates c
-        {split_joins}
-        JOIN poi_catalog p ON c.poi_id = p.poi_id
-        LEFT JOIN poi_stats ps ON c.poi_id = ps.poi_id
-        LEFT JOIN user_taste ut ON c.trip_id = ut.trip_id AND p.venue_schema = ut.venue_schema
-        ORDER BY c.trip_id, c.stage1_rank, c.poi_id
-    """).df()
+    return con.execute(matrix_query(
+        schema, feature_cols, selected_trips=selected_trips, legacy_imputation=legacy_imputation,
+        exclude_training_user=exclude_training_user,
+    )).df()

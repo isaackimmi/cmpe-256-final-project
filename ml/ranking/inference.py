@@ -22,6 +22,7 @@ from ml.ranking.features import (
     feature_paths,
     open_parquets,
     require_columns,
+    sha256_file,
     validate_feature_sources,
 )
 
@@ -62,12 +63,29 @@ def predict_scores(model: lgb.LGBMRanker, matrix: pd.DataFrame, features: list[s
     return scores
 
 
+def model_feature_fold(artifact: dict) -> int:
+    evaluation = artifact.get("evaluation")
+    fold = evaluation.get("fold") if isinstance(evaluation, dict) else None
+    if type(fold) is not int or not 0 <= fold < N_FOLDS:
+        raise ValueError("Model lacks a valid feature fold; rebuild the model before inference.")
+    return fold
+
+
+def verify_artifact_sources(artifact: dict, paths: dict[str, Path]) -> None:
+    """Check comparable feature assets when the model was built as a run bundle."""
+    inputs = artifact.get("inputs", {})
+    for role, path in paths.items():
+        if role in inputs and sha256_file(path) != inputs[role]["sha256"]:
+            raise ValueError(f"{path.name} differs from the model's {role} snapshot.")
+
+
 def top_ranked_candidates(predictions: pd.DataFrame, top_k: int = 10) -> pd.DataFrame:
     """Order by descending score within a trip, breaking ties the evaluator's way."""
     if top_k < 1:
         raise ValueError("top_k must be positive.")
     ordered = predictions.sort_values(["trip_id", "score", "poi_id"], ascending=[True, False, True])
-    ranked = ordered.groupby("trip_id", sort=False).head(top_k).copy()
+    unique = ordered.drop_duplicates(["trip_id", "poi_id"])
+    ranked = unique.groupby("trip_id", sort=False).head(top_k).copy()
     ranked["rank"] = ranked.groupby("trip_id", sort=False).cumcount() + 1
     return ranked.reset_index(drop=True)
 
@@ -83,13 +101,11 @@ def rank_candidates(
     """Score one trip or a batch of Stage 1 candidates using the saved feature order."""
     artifact = load_ranker(model_path)
     features = artifact["features"]
-    val_fold = artifact.get("evaluation", {}).get("fold")
-    if not isinstance(val_fold, int) or not 0 <= val_fold < N_FOLDS:
-        raise ValueError("Model lacks a valid feature fold; rebuild the model before inference.")
+    val_fold = model_feature_fold(artifact)
+    paths = feature_paths(gold_dir or DATA_GOLD_DIR, val_fold)
+    verify_artifact_sources(artifact, paths)
     with duckdb.connect() as con:
-        schemas = open_parquets(
-            con, {"candidate_source": candidates_path, **feature_paths(gold_dir or DATA_GOLD_DIR, val_fold)}
-        )
+        schemas = open_parquets(con, {"candidate_source": candidates_path, **paths})
         schema = schemas["candidate_source"]
         require_columns(schema, "candidates", "trip_id")
         if trip_id is None:
