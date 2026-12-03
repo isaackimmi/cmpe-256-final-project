@@ -6,9 +6,11 @@ format. Large embeddings belong in an artifact download, not regular Git.
 
 import argparse
 import io
+from importlib.metadata import version
 import json
 import os
 from pathlib import Path
+import platform
 import subprocess
 import tarfile
 
@@ -28,6 +30,7 @@ def package(data: Path, output: Path):
                                               hybrid_manifest=hybrid / "hybrid.manifest.json")
     ready = engine.readiness()
     fold = engine._artifact["evaluation"]["fold"]
+    del engine  # Release full model/index memory before hashing/compressing GB files.
     previous = os.environ.get("TRIPWORLD_PLACES_DB")
     os.environ["TRIPWORLD_PLACES_DB"] = str((data / "backend/places.sqlite").resolve())
     try:
@@ -46,7 +49,8 @@ def package(data: Path, output: Path):
              "gold/poi_embedding_ids.parquet": gold / "poi_embedding_ids.parquet",
              "catalogs/places.sqlite": data / "backend/places.sqlite",
              "catalogs/tripworld_destinations.sqlite": ROOT / "backend/artifacts/tripworld_destinations.sqlite",
-             "catalogs/tripworld_provenance.zip": ROOT / "backend/artifacts/tripworld_provenance.zip"}
+             "catalogs/tripworld_provenance.zip": ROOT / "backend/artifacts/tripworld_provenance.zip",
+             "runtime/requirements.txt": ROOT / "backend/requirements.txt"}
     # Preserve the manifest's relative asset references by keeping gold a sibling.
     metadata = json.loads((hybrid / "hybrid.manifest.json").read_text())
     for role, expected in {"checkpoint": files[f"hybrid/two_tower_fold{fold}.pt"],
@@ -55,16 +59,25 @@ def package(data: Path, output: Path):
         if (hybrid / metadata["files"][role]["file"]).resolve() != expected.resolve():
             raise ValueError("Hybrid asset paths must use the build runner's portable sibling layout.")
     inventory = {"format_version": 1, "readiness": ready,
+                 "environment": {"python": platform.python_version(), "system": platform.system(),
+                                 "machine": platform.machine(),
+                                 "packages": {name: version(name) for name in
+                                   ("torch", "lightgbm", "joblib", "numpy", "pandas", "pyarrow", "scikit-learn", "duckdb")}},
                  "code_revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
                  "files": {name: {"sha256": sha256_file(path), "bytes": path.stat().st_size}
                            for name, path in files.items()},
                  "scope": "local retrospective hybrid diagnostic; no production quality claim"}
-    instructions = """# Local hybrid model bundle
+    instructions = f"""# Local hybrid model bundle
 
 Use the PR #28 checkout and its Python dependencies. This folder contains the
 saved Two-Tower model, place-similarity vectors, matching LightGBM ranker, place
 data/statistics, and search catalogs. No API keys or user-session tokens are
 included. The original upstream notices are in catalogs/tripworld_provenance.zip.
+
+For the validated Linux CPU/Python 3.12 setup, install runtime/requirements.txt
+and torch=={version('torch')} from https://download.pytorch.org/whl/cpu. The exact
+package versions are recorded in artifact-manifest.json. Text-encoder training
+dependencies are unnecessary for serving the already encoded place vectors.
 
 Set these paths to this extracted folder before starting the backend:
 
