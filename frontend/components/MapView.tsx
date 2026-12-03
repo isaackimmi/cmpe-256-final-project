@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as Mapbox from "react-map-gl/mapbox";
 import * as MapLibre from "react-map-gl/maplibre";
+import { useToast } from "./ui/Toasts";
 import { MapLoading } from "./MapLoading";
 import { Button } from "./ui/Button";
 import { Crosshair, Heart, Minus, Plus } from "lucide-react";
@@ -50,8 +51,13 @@ export default function MapView({
   onBoundsChange,
   theme,
 }: MapViewProps) {
+  const { notify, dismiss } = useToast();
   const [camera, setCamera] = useState<Camera | null>(null);
   const [mapFailed, setMapFailed] = useState(false);
+  useEffect(() => {
+    if (mapFailed) notify("map", "The map couldn’t load. You can still use the places list to plan your trip.");
+    else dismiss("map");
+  }, [mapFailed, notify, dismiss]);
   const resizeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const framedRevision = useRef<number | null>(null);
   const regionId = destinationId ?? previewDestinationId ?? "Q35765";

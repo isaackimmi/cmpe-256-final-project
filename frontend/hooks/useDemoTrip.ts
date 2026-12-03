@@ -4,24 +4,26 @@ import { useQuery } from "@tanstack/react-query";
 import { fetchJson } from "../lib/api";
 import type { Destination, Place, SearchPage } from "../lib/types";
 
-// Resolve the initial sample against the same catalogs used by both pickers.
+// Resolve an optional sample against the same real catalogs used by both pickers.
 async function findSample<T extends { id: string }>(
   catalog: "places" | "destinations",
   name: string,
-  id: string,
+  id: string | null,
   signal: AbortSignal,
 ) {
-  const query = new URLSearchParams({ q: name });
+  const query = new URLSearchParams({ q: name, limit: "1" });
   const page = await fetchJson<SearchPage<T>>(
     `/api/${catalog}/search?${query}`,
     { signal },
   );
-  return page.items.find((item) => item.id === id);
+  return id ? page.items.find((item) => item.id === id) : page.items[0];
 }
 
 export function useDemoTrip() {
   return useQuery({
-    queryKey: ["sample-trip", "cleaned-poi-ids"],
+    queryKey: ["optional-sample-trip", "cleaned-poi-ids"],
+    enabled: false,
+    retry: false,
     staleTime: Infinity,
     queryFn: async ({ signal }) => {
       const [destination, park, gardens, home] = await Promise.all([
@@ -30,7 +32,7 @@ export function useDemoTrip() {
         findSample<Place>("places", "Kensington Gardens", "foursquare:4b7ffcd1f964a520e94830e3", signal),
         findSample<Destination>("destinations", "London", "Q84", signal),
       ]);
-      if (!destination || !park || !gardens || !home) return null;
+      if (!destination || !park || !gardens || !home) throw new Error("Sample places unavailable");
       return { destination, visited: [park, gardens], home, month: 6 };
     },
   });

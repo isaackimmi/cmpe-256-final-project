@@ -71,6 +71,7 @@ fs.mkdirSync(OUT, { recursive: true });
         await page.getByRole('button', { name: 'Edit trip', exact: true }).click();
         await find.click();
       }
+      await page.getByRole("button", { name: "Try a sample trip", exact: true }).click();
       await find.click();
       await openFresh();
       assert.equal(requests.length, 1);

@@ -51,6 +51,7 @@ function pass(label) {
         return body;
       }
       await page.goto(URL);
+      await page.getByRole("button", { name: "Try a sample trip", exact: true }).click();
       await page.getByRole('button', { name: 'Change home region: London', exact: true }).waitFor();
       assert.equal(await page.getByRole('combobox', { name: 'Travel month', exact: true }).innerText(), 'June');
       await find();

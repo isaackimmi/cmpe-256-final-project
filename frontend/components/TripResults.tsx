@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { ArrowLeft, Crosshair } from "lucide-react";
 import type { Recommendation } from "../lib/types";
 import type { useRecommendations } from "../hooks/useRecommendations";
+import { errorMessage } from "../lib/api";
 import { SkeletonRow } from "./SkeletonRow";
 import { ScrollArea } from "./ui/ScrollArea";
 import { Button } from "./ui/Button";
@@ -64,7 +65,7 @@ export function TripResults({
       {isError && (
         <div role="alert" className={plannerStyles.notice}>
           {error && "status" in error && error.status === 409
-            ? error.message
+            ? errorMessage(error, "recommendations")
             : results.length
               ? "Couldn’t update this map area. Showing the last available places."
               : "Couldn’t load recommendations."}{" "}

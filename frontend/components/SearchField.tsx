@@ -8,7 +8,6 @@ import { Skeleton } from "./ui/Skeleton";
 import { Command, CommandInput, CommandList, CommandItem } from "./ui/Command";
 import { Label } from "./ui/Label";
 import { ScrollArea } from "./ui/ScrollArea";
-import { Button } from "./ui/Button";
 
 type Option = { id: string; name: string };
 
@@ -127,25 +126,7 @@ export function SearchField<T extends Option>(props: Props<T>) {
                 if (event.key === "Enter") event.stopPropagation();
               }}
             >
-              {query.isPaused ? (
-                <div className={plannerStyles.notice} role="status">
-                  Search will resume when you’re online.
-                </div>
-              ) : query.isError && !query.isFetching ? (
-                <div className={plannerStyles.notice} role="status">
-                  Search failed.{" "}
-                  <Button
-                    variant="ghost"
-                    onClick={() => {
-                      input.current?.focus({ preventScroll: true });
-                      if (query.isFetchNextPageError) fetchNextPage();
-                      else query.refetch();
-                    }}
-                  >
-                    Try again
-                  </Button>
-                </div>
-              ) : query.isPending || query.isFetching ? (
+              {!query.isPaused && (query.isPending || query.isFetching) ? (
                 <div role="status">
                   <span className="sr-only">
                     {query.isFetchingNextPage ? "Loading more results…" : "Searching…"}
@@ -158,9 +139,9 @@ export function SearchField<T extends Option>(props: Props<T>) {
                   ))}
                 </div>
               ) : (
-                !items.length && !query.hasNextPage && (
+                !items.length && (
                   <div className={plannerStyles.notice} role="status">
-                    No matches.
+                    No results
                   </div>
                 )
               )}
