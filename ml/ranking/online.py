@@ -153,6 +153,17 @@ class OnlineRecommender:
             raise ArtifactError("Supply the canonical destination IDs from the destination catalog.")
         self._canonical = frozenset(canonical_destinations)
         self._home_regions = self._canonical | frozenset(catalog["region_id"].dropna())
+        # Home regions can be present in POIs/history without being trip destinations.
+        labels = catalog[["region_id"]].assign(
+            city_name=catalog["city_name"] if "city_name" in catalog else None,
+            country_name=catalog["country_name"] if "country_name" in catalog else None,
+        ).dropna(subset=["region_id"]).drop_duplicates("region_id")
+        self.home_regions = tuple(
+            {"id": row.region_id,
+             "name": str(row.city_name).strip() if pd.notna(row.city_name) and str(row.city_name).strip() else row.region_id,
+             "country": str(row.country_name) if pd.notna(row.country_name) else None}
+            for row in labels.itertuples(index=False) if row.region_id.strip()
+        )
         self._ranker = RecommendationRanker(catalog, stats, artifact)
         self._artifact = artifact
         self._features = tuple(artifact["features"])

@@ -7,6 +7,14 @@ shadcn Command-based catalog picker. These are explicit user selections, not
 guesses made by the backend. Editing either input resets feedback; opening and
 closing an unchanged editor or browsing the map preserves it.
 
+Home search uses `GET /home-regions/search`: destination names/aliases plus
+additional regions in the matching model POIs. The audit found 723 recorded
+home regions, including eight outside the 1,165 trip destinations. Those homes
+remain selectable without adding unsupported destinations to the destination
+picker. Hybrid candidate export is scoped to the app's 1,165 destination IDs;
+all 1,165 recorded trip destinations are covered. Embeddings retain all POIs
+for history, including POI-only regions outside that target set.
+
 ## Generate the semantic files
 
 Prepare the same Gold snapshot used for model serving, including

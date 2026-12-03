@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { ArrowRight, ChevronDown, MapPin, X } from "lucide-react";
-import { useDestinationSearch, usePlaceSearch } from "../hooks/useSearch";
+import { useDestinationSearch, usePlaceSearch, useHomeRegionSearch } from "../hooks/useSearch";
 import type { Destination, Place } from "../lib/types";
 import { cn } from "../lib/utils";
 import { plannerStyles } from "./plannerStyles";
@@ -42,7 +42,7 @@ export function TripSetup({
   const [homeText, setHomeText] = useState("");
   const [homeOpen, setHomeOpen] = useState(false);
   const [editingHome, setEditingHome] = useState(false);
-  const homes = useDestinationSearch(homeText, homeOpen);
+  const homes = useHomeRegionSearch(homeText, homeOpen);
   const [destinationText, setDestinationText] = useState("");
   const [editingDestination, setEditingDestination] = useState(false);
   const [placesOpen, setPlacesOpen] = useState(false);

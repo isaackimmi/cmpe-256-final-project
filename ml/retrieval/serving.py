@@ -64,7 +64,7 @@ def load_poi_tables(
     verify_hash(catalog_path, snapshot.poi_catalog_sha256)
     verify_hash(stats_path, snapshot.poi_stats_sha256)
     catalog_types = {**CATALOG_TYPES, **({"n_checkins": "number"} if hybrid else {})}
-    catalog = _read_poi_table(catalog_path, catalog_types, {"name": "text", "city_name": "text"})
+    catalog = _read_poi_table(catalog_path, catalog_types, {"name": "text", "city_name": "text", "country_name": "text"})
     stat_names = set(ranker_stats) | {"train_tourist_visits", "log_n_checkins"}
     if hybrid:
         stat_names.update(HYBRID_STATS)

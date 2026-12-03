@@ -13,6 +13,7 @@ from ml.ranking.online import ScoredCandidate, ScoredPool, UnsupportedDestinatio
 
 
 class FakeAdapter:
+    home_regions = ()
     def __init__(self, items=places):
         self.items = items
 

@@ -8,7 +8,7 @@ import type { Destination, Place, SearchPage } from "../lib/types";
 export const SEARCH_TERM_MAX_LENGTH = 200;
 
 function useCatalogSearch<T>(
-  catalog: "places" | "destinations",
+  catalog: "places" | "destinations" | "home-regions",
   text: string,
   active = text.trim().length > 0,
 ) {
@@ -44,4 +44,8 @@ export function usePlaceSearch(text: string, active?: boolean) {
 
 export function useDestinationSearch(text: string, active?: boolean) {
   return useCatalogSearch<Destination>("destinations", text, active);
+}
+
+export function useHomeRegionSearch(text: string, active?: boolean) {
+  return useCatalogSearch<Destination>("home-regions", text, active);
 }

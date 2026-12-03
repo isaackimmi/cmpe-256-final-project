@@ -77,6 +77,17 @@ def test_hybrid_http_accepts_context_and_rejects_missing_context(real_hybrid, mo
                "dest_month": 6, "home_region_id": "Q84"}
     with TestClient(app) as client:
         assert client.get("/ready").status_code == 200
+        available, offset = set(), 0
+        while True:
+            homes = client.get("/home-regions/search", params={"limit": 100, "offset": offset})
+            assert homes.status_code == 200, homes.text
+            page = homes.json()
+            available.update(row["id"] for row in page["items"])
+            if page["next_offset"] is None:
+                break
+            offset = page["next_offset"]
+        recorded_homes = set(pd.read_parquet(root / "gold/trips_multicity.parquet", columns=["home_region_id"]).home_region_id)
+        assert recorded_homes <= available
         response = client.post("/recommendations", json=request)
         assert response.status_code == 200, response.text
         assert response.json()["model_version"] == metadata["model_version"]

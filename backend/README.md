@@ -51,6 +51,9 @@ The local hybrid planner now supplies `dest_month` (integer 1–12) and
 `home_region_id` (canonical catalog ID). They reach both recommendation and
 feedback inference unchanged. For a hybrid bundle, additionally configure
 `TRIPWORLD_HYBRID_MANIFEST`; see the [local hybrid runbook](../docs/LOCAL_HYBRID.md).
+Use `/home-regions/search` for home IDs: it preserves destination aliases and
+adds model POI regions that are not travel destinations. With no loaded model,
+the endpoint still serves the bundled destination catalog.
 The four-file automatic deployment package below covers the popularity path;
 the hybrid local run uses its additional embedding/checkpoint files directly.
 
