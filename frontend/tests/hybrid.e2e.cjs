@@ -25,6 +25,10 @@ function pass(label) {
       const context = await browser.newContext({ viewport, isMobile: mobile, hasTouch: mobile,
         recordVideo: { dir: path.join(OUT, 'raw'), size: viewport } });
       const page = await context.newPage();
+      const checkpoint = async label => {
+        pass(label);
+        if (process.env.QA_RECORD_DEMO === '1') await page.waitForTimeout(1800);
+      };
       const requests = [];
       page.on('request', request => {
         if (/\/api\/(recommendations|agent\/feedback)$/.test(request.url()))
@@ -52,17 +56,33 @@ function pass(label) {
       await find();
       assert.equal(requests.at(-1).data.dest_month, 6);
       assert.equal(requests.at(-1).data.home_region_id, 'Q84');
-      pass(mode + ': selected month/home reach real inference');
+      await checkpoint(mode + ': selected month/home reach real inference');
 
       await open();
       const pendingGeneration = page.waitForResponse(endpoint('agent/feedback'));
       await page.getByRole('button', { name: 'Generate itinerary', exact: true }).click();
       const generated = await pendingGeneration;
       assert.equal(generated.status(), 200, await generated.text());
+      const acceptedToken = (await generated.json()).accepted_context;
       const session = requests.at(-1).data.session_id;
       await close(); await open();
       await page.getByRole('button', { name: 'Update itinerary', exact: true }).waitFor();
-      await close(); await edit();
+      await close();
+      if (!mobile) {
+        const generations = requests.filter(r => r.url.endsWith('/api/agent/feedback')).length;
+        const refresh = page.waitForResponse(endpoint('recommendations'));
+        await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
+        const refreshed = await refresh;
+        assert.equal(refreshed.status(), 200, await refreshed.text());
+        const browsing = refreshed.request().postDataJSON();
+        assert.equal(browsing.session_id, session);
+        assert.equal(browsing.accepted_context, acceptedToken);
+        assert.equal(browsing.dest_month, 6);
+        assert.equal(browsing.home_region_id, 'Q84');
+        assert.equal(requests.filter(r => r.url.endsWith('/api/agent/feedback')).length, generations);
+        await checkpoint(mode + ': map browsing reuses context and inputs without generation');
+      }
+      await edit();
       await page.getByRole('button', { name: 'Change home region: London', exact: true }).click();
       const homeInput = page.getByRole('combobox', { name: 'Home region', exact: true });
       await homeInput.waitFor();
@@ -75,7 +95,7 @@ function pass(label) {
       await open();
       await page.getByRole('button', { name: 'Update itinerary', exact: true }).waitFor();
       await close();
-      pass(mode + ': unchanged editor and reopened dialog preserve generated session');
+      await checkpoint(mode + ': unchanged editor and reopened dialog preserve generated session');
 
       await edit();
       await page.getByRole('combobox', { name: 'Travel month', exact: true }).click();
@@ -85,7 +105,7 @@ function pass(label) {
       assert.equal(requests.at(-1).data.dest_month, 7);
       assert.notEqual(requests.at(-1).data.session_id, session);
       assert.equal(requests.at(-1).data.accepted_context, undefined);
-      pass(mode + ': month change starts a fresh session');
+      await checkpoint(mode + ': month change starts a fresh session');
 
       await edit();
       await page.getByRole('button', { name: 'Change home region: London', exact: true }).click();
@@ -94,8 +114,11 @@ function pass(label) {
       await find();
       assert.equal(requests.at(-1).data.home_region_id, 'Q60');
       assert.equal(requests.at(-1).data.accepted_context, undefined);
-      pass(mode + ': home change reaches inference in a fresh session');
+      await checkpoint(mode + ': home change reaches inference in a fresh session');
       await edit();
+      await page.getByRole('button', { name: 'Change home region: New York City', exact: true }).click();
+      await page.getByRole('combobox', { name: 'Home region', exact: true }).fill('London');
+      await page.locator('[role="option"][data-value="Q84"]').click();
       await page.getByRole('button', { name: 'Change destination: Kyoto', exact: true }).click();
       await page.getByRole('combobox', { name: 'Destination', exact: true }).fill('New York City');
       await page.locator('[role="option"][data-value="Q60"]').click();
@@ -110,13 +133,13 @@ function pass(label) {
       }
       const culture = await find();
       assert.notDeepEqual(culture.results.map(place => place.id), parks.results.map(place => place.id));
-      pass(mode + ': real park and museum histories produce different rankings');
+      await checkpoint(mode + ': real park and museum histories produce different rankings');
       if (mobile) await page.getByRole('button', { name: 'Switch to dark mode', exact: true }).click();
       await open();
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
       await page.screenshot({ path: path.join(OUT, mode + '.png') });
       await close();
-      pass(mode + ': dialog and form fit viewport');
+      await checkpoint(mode + ': dialog and form fit viewport');
       const video = await page.video().path();
       await context.close();
       fs.writeFileSync(path.join(OUT, mode + '.json'), JSON.stringify({ video, expected_model: EXPECTED,

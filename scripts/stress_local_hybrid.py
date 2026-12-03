@@ -53,6 +53,7 @@ async def stress(url: str, model: str, output: Path, history_file: Path):
 
             started = time.perf_counter()
             durations = await asyncio.gather(*(request(i) for i in range(48)))
+            assert max(durations) < 45, "Local serving exceeded the frontend browsing timeout"
             ordered = sorted(durations)
             reports.append({"concurrency": concurrency, "requests": len(durations), "failures": 0,
                             "median_seconds": statistics.median(durations), "p95_seconds": ordered[int(.95 * (len(ordered)-1))],

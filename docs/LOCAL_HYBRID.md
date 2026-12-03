@@ -102,6 +102,7 @@ generated assets and UI checks complete.
 month/home selection and resets, unchanged-editor/dialog persistence, and
 park-versus-museum personalization. Set `QA_BASE_URL`, `QA_MODEL_VERSION`, and
 `QA_OUTPUT_DIR` when running it. The recorder never replaces model responses.
+Set `QA_RECORD_DEMO=1` to pause at each completed scenario for a viewable recording.
 Generation without votes needs a signing key but no Gemini call.
 
 For API concurrency checks:
