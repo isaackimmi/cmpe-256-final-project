@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
+import json
+import math
 from pathlib import Path
 import pickle
 import re
@@ -28,6 +30,35 @@ if TYPE_CHECKING:
 
 class UnsupportedDestination(ValueError):
     """A known destination has no coverage in the active serving bundle."""
+
+
+# Optional long-tail reordering stored beside a run bundle (rerank.json). Matches
+# scripts/rerank_sweep.py: z-scores are taken over the request's scored pool.
+RERANK_FILE = "rerank.json"
+POPULARITY_PENALTY_FORMULA = "z_trip(score) - beta * z_trip(log1p(train_tourist_visits))"
+
+
+def _read_popularity_penalty(run_dir: Path) -> float:
+    path = run_dir / RERANK_FILE
+    if not path.exists():
+        return 0.0
+    try:
+        config = json.loads(path.read_text(encoding="utf-8"))
+        beta = config["popularity_penalty_beta"]
+        formula = config["formula"]
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise ArtifactError(f"Cannot read {path}: {error}") from error
+    if formula != POPULARITY_PENALTY_FORMULA:
+        raise ArtifactError(f"{path} uses an unsupported rerank formula.")
+    if type(beta) not in (int, float) or not math.isfinite(beta) or not 0 <= beta <= 2:
+        raise ArtifactError("popularity_penalty_beta must be a finite number from 0 to 2.")
+    return float(beta)
+
+
+def _pool_z(values: np.ndarray) -> np.ndarray:
+    values = np.asarray(values, dtype=np.float64)
+    std = values.std()  # population std (ddof=0), as in the offline sweep
+    return (values - values.mean()) / std if std > 0 else np.zeros_like(values)
 
 
 @dataclass(frozen=True)
@@ -99,9 +130,12 @@ class OnlineRecommender:
         pool = self.score(self._readiness_request)
         if not pool.candidates or pool.model_version != self._artifact["model_version"]:
             raise ArtifactError("The readiness probe did not exercise the trained ranker.")
-        return {"model_version": pool.model_version,
-                "retrieval_version": (self._hybrid or self._popularity).version,
-                "supported_destinations": len(self.supported_destinations)}
+        status = {"model_version": pool.model_version,
+                  "retrieval_version": (self._hybrid or self._popularity).version,
+                  "supported_destinations": len(self.supported_destinations)}
+        if self._popularity_penalty_beta:
+            status["popularity_penalty_beta"] = self._popularity_penalty_beta
+        return status
 
     @classmethod
     def from_bundle(
@@ -111,6 +145,7 @@ class OnlineRecommender:
         """Load the trainer's run bundle and the exact feature snapshot from a trusted release."""
         run_dir = Path(run_dir)
         artifact = _read_ranker_bundle(run_dir)
+        popularity_penalty_beta = _read_popularity_penalty(run_dir)
         try:
             revision = artifact["dataset_revision"]
             if not isinstance(revision, str) or not revision.strip():
@@ -138,7 +173,8 @@ class OnlineRecommender:
                     raise ArtifactError("The Stage 2 bundle is missing its hybrid training candidate checksum.")
                 hybrid = HybridRetriever.load(hybrid_manifest, catalog, stats, snapshot,
                                               candidates_sha256=candidates_hash)
-            return cls(catalog, stats, artifact, canonical_destinations, hybrid=hybrid)
+            return cls(catalog, stats, artifact, canonical_destinations, hybrid=hybrid,
+                       popularity_penalty_beta=popularity_penalty_beta)
         except ArtifactError:
             raise
         except (OSError, ValueError, KeyError, TypeError, AttributeError, ImportError) as error:
@@ -147,7 +183,9 @@ class OnlineRecommender:
     def __init__(
         self, catalog: pd.DataFrame, stats: pd.DataFrame, artifact: dict,
         canonical_destinations: Collection[str], *, hybrid: HybridRetriever | None,
+        popularity_penalty_beta: float = 0.0,
     ):
+        self._popularity_penalty_beta = float(popularity_penalty_beta)
         if (not canonical_destinations or isinstance(canonical_destinations, (str, bytes, Mapping))
                 or not all(isinstance(region, str) and region.strip() for region in canonical_destinations)):
             raise ArtifactError("Supply the canonical destination IDs from the destination catalog.")
@@ -258,8 +296,13 @@ class OnlineRecommender:
                     explanations = _local_explanations(self._artifact, matrix)
                 except (ValueError, LightGBMError) as error:
                     raise ArtifactError(f"Stage 2 scoring failed: {error}") from error
-            ranked = retrieval.assign(raw_model_score=scores).sort_values(
-                ["raw_model_score", "poi_id"], ascending=[False, True],
+            order = scores
+            if self._popularity_penalty_beta:
+                visits = self._ranker._stats["train_tourist_visits"].reindex(retrieval.index).fillna(0).to_numpy()
+                order = _pool_z(scores) - self._popularity_penalty_beta * _pool_z(np.log1p(visits))
+            # raw_model_score stays the ranker's own output; only the order uses the penalty.
+            ranked = retrieval.assign(raw_model_score=scores, _order=order).sort_values(
+                ["_order", "poi_id"], ascending=[False, True],
             )
         else:
             ranked = retrieval.assign(raw_model_score=None).sort_values(

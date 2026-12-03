@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "tripworld-hybrid-local-v1"
 
 
-def package(data: Path, output: Path):
+def package(data: Path, output: Path, prefix: str = PREFIX):
     if not output.name.endswith(".tar.gz"):
         raise ValueError("Choose a .tar.gz output filename for the portable archive.")
     run, gold, hybrid = data / "hybrid-ranking-run", data / "gold", data / "hybrid-serving"
@@ -53,6 +53,9 @@ def package(data: Path, output: Path):
              "catalogs/tripworld_destinations.sqlite": ROOT / "backend/artifacts/tripworld_destinations.sqlite",
              "catalogs/tripworld_provenance.zip": ROOT / "backend/artifacts/tripworld_provenance.zip",
              "runtime/requirements.txt": ROOT / "backend/requirements.txt"}
+    if (run / "rerank.json").exists():
+        # Optional serving-time reordering (ml.ranking.online); without it the bundle would serve a different order.
+        files["run/rerank.json"] = run / "rerank.json"
     # Preserve the manifest's relative asset references by keeping gold a sibling.
     metadata = json.loads((hybrid / "hybrid.manifest.json").read_text())
     for role, expected in {"checkpoint": files[f"hybrid/two_tower_fold{fold}.pt"],
@@ -103,13 +106,13 @@ with the four-file popularity-only automatic Render bundle installer.
     temporary = output.with_name(output.name + ".tmp")
     with tarfile.open(temporary, "w:gz", compresslevel=1) as archive:
         for name, path in sorted(files.items()):
-            item = tarfile.TarInfo(f"{PREFIX}/{name}")
+            item = tarfile.TarInfo(f"{prefix}/{name}")
             item.size, item.mode = path.stat().st_size, 0o644
             with path.open("rb") as source:
                 archive.addfile(item, source)
         for name, text in {"README.md": instructions, "artifact-manifest.json": json.dumps(inventory, indent=2) + "\n"}.items():
             content = text.encode()
-            item = tarfile.TarInfo(f"{PREFIX}/{name}")
+            item = tarfile.TarInfo(f"{prefix}/{name}")
             item.size, item.mode = len(content), 0o644
             archive.addfile(item, io.BytesIO(content))
     temporary.replace(output)
@@ -123,5 +126,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=ROOT / "data")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--prefix", default=PREFIX, help="Top-level folder name inside the archive")
     args = parser.parse_args()
-    package(args.data_dir, args.output)
+    package(args.data_dir, args.output, args.prefix)
