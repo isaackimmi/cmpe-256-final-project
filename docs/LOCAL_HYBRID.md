@@ -88,8 +88,22 @@ contract; no required input is removed to accommodate the UI.
 
 ## Run the app
 
-The local API uses `TRIPWORLD_RANKER_RUN_DIR`, `TRIPWORLD_GOLD_DIR`,
-`TRIPWORLD_HYBRID_MANIFEST`, and the existing SQLite catalog paths. Set
+After generating the assets, start the local API from the repository root:
+
+```sh
+export TRIPWORLD_RANKER_RUN_DIR="$PWD/data/hybrid-ranking-run"
+export TRIPWORLD_GOLD_DIR="$PWD/data/gold"
+export TRIPWORLD_HYBRID_MANIFEST="$PWD/data/hybrid-serving/hybrid.manifest.json"
+export TRIPWORLD_PLACES_DB="$PWD/data/backend/places.sqlite"
+export ITINERARY_SIGNING_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+  python -m uvicorn backend.main:app --host 0.0.0.0 --port 8130
+```
+
+In another terminal, run `MODEL_API_URL=http://127.0.0.1:8130 npm run build`
+and `MODEL_API_URL=http://127.0.0.1:8130 npm run start -- --port 3030`
+from `frontend/`. For an extracted bundle, use its corresponding absolute paths
+instead of the generated `data/` layout. Set
 `MODEL_API_URL` for the Next.js server. Both recommendations and explicit feedback
 requests carry `dest_month` (1–12) and `home_region_id` (canonical region ID).
 The sample trip visibly selects June and London. Empty trips require the user
@@ -101,8 +115,8 @@ rejected. Accepted feedback is signed for the exact month/home/history/session.
 Gemini remains limited to explicit Generate/Update actions.
 
 No Render/Vercel deployment or paid capacity change is part of this local work.
-Real-data evaluation, stress results, and video links will be added after the
-generated assets and UI checks complete.
+See [verified results and limitations](HYBRID_LOCAL_REVIEW.md) and the
+[desktop/mobile recordings](demos/hybrid/README.md).
 
 ## Portable local handoff
 
