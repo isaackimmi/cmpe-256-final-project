@@ -96,6 +96,22 @@ No Render/Vercel deployment or paid capacity change is part of this local work.
 Real-data evaluation, stress results, and video links will be added after the
 generated assets and UI checks complete.
 
+## Portable local handoff
+
+After the full hybrid run passes readiness, package its inference files and
+catalogs together without changing either saved model:
+
+```sh
+python -m backend.package_hybrid_bundle --output data/tripworld-hybrid-local-v1.tar.gz
+```
+
+The packager validates actual inference and the search/POI projection first. It
+includes saved models, semantic vectors and their IDs, place data/statistics,
+both SQLite catalogs, upstream provenance, setup notes, and a file inventory.
+The archive checksum and inventory are also written beside it. Raw trip/user
+tables, training labels, virtual environments, API keys, and signed feedback
+tokens are excluded. Verify a fresh extraction before sharing the artifact.
+
 ## Repeat local checks
 
 `frontend/tests/hybrid.e2e.cjs` exercises real responses on desktop/mobile,
