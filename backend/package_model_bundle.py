@@ -19,8 +19,6 @@ from .destination_catalog import Catalog
 def package(run_dir: Path, gold_dir: Path, output: Path) -> str:
     with Catalog() as destinations:
         adapter = OnlineRecommender.from_bundle(run_dir, gold_dir, destinations.region_ids())
-    if adapter.required_warm_request_fields:
-        raise ValueError("This bundle requires request fields the current planner does not collect.")
     fold = model_feature_fold(adapter._artifact)
     paths = feature_paths(gold_dir, fold)
     files = {"run/manifest.json": run_dir / "manifest.json", "run/ranker.joblib": run_dir / "ranker.joblib",

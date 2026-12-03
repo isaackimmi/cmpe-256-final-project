@@ -74,7 +74,7 @@ page after typing settles and pass the returned offset for each subsequent page.
 bounds. Example body:
 
 ```json
-{"tripworld_region_id":"Q35765","visited_place_ids":["foursquare:4d52bfb4e02754813108b8b6","foursquare:4b7ffcd1f964a520e94830e3"]}
+{"tripworld_region_id":"Q35765","visited_place_ids":["foursquare:4d52bfb4e02754813108b8b6","foursquare:4b7ffcd1f964a520e94830e3"],"dest_month":6,"home_region_id":"Q84"}
 ```
 
 Kyoto searches return `Q35765`, the canonical Osaka (Keihanshin) region, with

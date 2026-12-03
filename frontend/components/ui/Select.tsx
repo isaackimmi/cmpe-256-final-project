@@ -1,5 +1,7 @@
 "use client"
 
+// shadcn/ui new-york-v4 Select; imports adapted to this repository's layout.
+// https://ui.shadcn.com/r/styles/new-york-v4/select.json
 import * as React from "react"
 import { cn } from "../../lib/utils"
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react"

@@ -2,6 +2,13 @@
 
 The website gets ranked places from FastAPI. The feedback agent sits above the same recommendation service. Votes are pending local preferences; only an explicit **Generate itinerary / Update itinerary** action submits them for interpretation. Browsing reuses the last accepted adjustments without calling Gemini. The initial implementation uses the existing sample catalog; real model serving is a separate integration.
 
+The local hybrid planner additionally collects `dest_month` and `home_region_id`.
+They are passed unchanged to inference and signed into accepted feedback context.
+An actual change to month or canonical home region resets the feedback session,
+just as changing destination/history does. Opening an unchanged editor preserves
+feedback; a token from a different month/home is rejected even if its session ID
+was reused. See [local hybrid setup](LOCAL_HYBRID.md).
+
 This document defines the required behavior for PRs #13–#15, rather than claiming every part is already implemented. It supersedes the earlier vote-triggered Gemini calls and viewport-triggered feedback resets.
 
 The workflow produces a list of places. The **Build itinerary** dialog does not collect dates, durations, free-text constraints, or routes. It does not calculate distances or generate a day-by-day schedule.

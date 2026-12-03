@@ -170,6 +170,8 @@ class OnlineRecommender:
         ids = history.index[usable.fillna(False)][:1].tolist()
         self._readiness_request = {"tripworld_region_id": destination, "visited_place_ids": ids}
         if self.required_warm_request_fields:
+            if not ids:
+                raise ArtifactError("No usable history is available for the trained readiness probe.")
             # Probe with valid context so readiness exercises the hybrid path.
             self._readiness_request.update(dest_month=6, home_region_id=history.loc[ids[0], "region_id"])
 

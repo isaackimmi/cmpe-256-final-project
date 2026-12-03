@@ -59,6 +59,12 @@ planner now collects them. An existing popularity-trained ranker is not relabele
 as hybrid. Compare retrieval and ranking on the same held-out sample, and label
 sampled diagnostic results separately from a full benchmark.
 
+After encoding, `python scripts/build_local_hybrid.py` runs the export, the
+existing LightGBM trainer, and the sampled evaluation in order. Its logs and
+`hybrid-build-status.json` live under ignored `data/`. The Two-Tower checkpoint
+is copied byte-for-byte. A new ranking run uses the existing algorithm and feature
+contract; no required input is removed to accommodate the UI.
+
 ## Run the app
 
 The local API uses `TRIPWORLD_RANKER_RUN_DIR`, `TRIPWORLD_GOLD_DIR`,
@@ -76,3 +82,23 @@ Gemini remains limited to explicit Generate/Update actions.
 No Render/Vercel deployment or paid capacity change is part of this local work.
 Real-data evaluation, stress results, and video links will be added after the
 generated assets and UI checks complete.
+
+## Repeat local checks
+
+`frontend/tests/hybrid.e2e.cjs` exercises real responses on desktop/mobile,
+month/home selection and resets, unchanged-editor/dialog persistence, and
+park-versus-museum personalization. Set `QA_BASE_URL`, `QA_MODEL_VERSION`, and
+`QA_OUTPUT_DIR` when running it. The recorder never replaces model responses.
+Generation without votes needs a signing key but no Gemini call.
+
+For API concurrency checks:
+
+```sh
+python scripts/stress_local_hybrid.py --model-version lgbm_hybrid_local_v1 \
+  --history-file docs/demos/hybrid/history.json
+```
+
+The history JSON contains public POI examples for repeatable local checks, not
+user accounts or recorded private travel histories. Stress and browser results
+must identify which actual model was loaded; early input/UI checks against the
+popularity diagnostic do not establish hybrid serving success.
