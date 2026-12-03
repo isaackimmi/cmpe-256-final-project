@@ -1,6 +1,6 @@
 # PR #26: error recovery demos
 
-Recorded from application commit `70ec84a`, running a local Next.js production
+Recorded from application commit `d5a349f`, running a local Next.js production
 build, at 1440×900 (desktop) and 390×844 (mobile/touch emulation).
 
 - [Desktop recovery demo](desktop.mp4)
@@ -14,13 +14,15 @@ verify a Vercel/Render deployment. Videos play at normal speed.
 Each recording exercises:
 
 1. Optional sample failure and keyboard dismissal of its toast.
-2. Failed destination and past-place searches, followed by successful inline retries.
-3. Failed search pagination retaining loaded options and selected past places.
+2. Failed destination and past-place searches show only “No results” in the dropdown; red shadcn destructive toasts explain the failure and provide Retry. A successful empty search shows “No results” without an error toast.
+3. Failed search pagination retains loaded options and selected past places; Retry in the toast fetches the failed page.
 4. Failed recommendations, successful retry, and a failed map-area update retaining results.
 5. Failed feedback preserving the pending Like vote; explicit Retry succeeds.
 6. Offline notification and recovery after reconnecting.
 
-Assertions also check that repeated failures produce one toast per operation,
+Toasts use the shadcn/ui Radix Toast primitives with the destructive red variant, keyboard dismissal, swipe dismissal, and an eight-second timeout. Duplicate sample errors are removed from the form.
+
+Assertions also check the red error styling, concise search empty states, and that repeated failures produce one toast per operation,
 successful retries clear the relevant toast, feedback is not retried automatically,
 provider details do not reach the UI, no uncaught page errors occur, and the page
 has no horizontal overflow.
