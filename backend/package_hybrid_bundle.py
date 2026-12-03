@@ -78,7 +78,7 @@ included. The original upstream notices are in catalogs/tripworld_provenance.zip
 
 For the validated Linux CPU/Python 3.12 setup, install runtime/requirements.txt
 and torch=={version('torch')} from https://download.pytorch.org/whl/cpu. The exact
-package versions are recorded in artifact-manifest.json. Text-encoder training
+package versions are recorded in artifact-manifest.json. Text-encoding
 dependencies are unnecessary for serving the already encoded place vectors.
 
 Set these paths to this extracted folder before starting the backend:

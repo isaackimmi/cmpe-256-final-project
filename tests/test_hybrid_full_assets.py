@@ -38,7 +38,8 @@ def test_generated_bundle_readiness_and_history_personalization(real_hybrid):
     history = json.loads((Path(__file__).resolve().parents[1] / "docs/demos/hybrid/history.json").read_text())
     request = {"tripworld_region_id": "Q60", "dest_month": 6, "home_region_id": "Q84"}
     parks = engine.score({**request, "visited_place_ids": [p["id"] for p in history[:2]]})
-    culture = engine.score({**request, "visited_place_ids": [p["id"] for p in history[2:]]})
+    # Hold history length and source city constant; only places/interests differ.
+    culture = engine.score({**request, "visited_place_ids": [p["id"] for p in history[2:4]]})
     assert len(parks.candidates) == len(culture.candidates) == 100
     park_ids = [p.place["id"] for p in parks.candidates]
     culture_ids = [p.place["id"] for p in culture.candidates]
