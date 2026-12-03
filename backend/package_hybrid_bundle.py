@@ -24,8 +24,10 @@ PREFIX = "tripworld-hybrid-local-v1"
 
 
 def package(data: Path, output: Path):
+    if not output.name.endswith(".tar.gz"):
+        raise ValueError("Choose a .tar.gz output filename for the portable archive.")
     run, gold, hybrid = data / "hybrid-ranking-run", data / "gold", data / "hybrid-serving"
-    with Catalog() as destinations:
+    with Catalog(ROOT / "backend/artifacts/tripworld_destinations.sqlite") as destinations:
         engine = OnlineRecommender.from_bundle(run, gold, destinations.region_ids(),
                                               hybrid_manifest=hybrid / "hybrid.manifest.json")
     ready = engine.readiness()
