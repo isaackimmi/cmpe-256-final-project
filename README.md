@@ -88,8 +88,9 @@ Recommendations return up to ten places and the active scoring source's
 503. For viewport searches, add a `bounds` object with numeric `west`, `south`,
 `east`, and `north` fields. Bounds narrow the selected destination.
 
-**Build itinerary** opens a conversational travel buddy. Send a note and staged
-likes/dislikes to `POST /agent/chat` to plan up to seven days with grounded place
+**Build itinerary** opens a conversational travel buddy and automatically prepares
+a first plan. Read about each place, then send a note and staged likes/dislikes
+to `POST /agent/chat` to refine up to seven days with grounded place
 cards, preserved favorites and marked additions. Browsing reuses the signed plan
 without another LLM call. The vote-only `POST /agent/feedback` API remains available;
 see the [agent contract](docs/BACKEND_RECOMMENDATIONS_AND_AGENT.md#conversational-planner).

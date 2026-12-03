@@ -127,7 +127,10 @@ export default function Home() {
                   turns={session.turns}
                   enabled={!!recommendations.data && !recommendations.isFetching}
                   open={dialogOpen}
-                  setOpen={setDialogOpen}
+                  setOpen={next => {
+                    setDialogOpen(next);
+                    if (next && itinerary.startPlan(results)) setBounds(undefined);
+                  }}
                   busy={itinerary.busy}
                   error={itinerary.error}
                   canGenerate={!session.accepted || itinerary.dirty || recommendations.isError}

@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAgentFeedback } from "./useAgentFeedback";
-import { votesIdentity } from "../lib/itinerary";
+import { INITIAL_ITINERARY_PROMPT, votesIdentity } from "../lib/itinerary";
 import type { Bounds, ChatRequest, ChatResponse, ChatTurn, FeedbackRequest, FeedbackResponse, Recommendation, RecommendationRequest, Vote } from "../lib/types";
 
 interface Session {
@@ -29,6 +29,7 @@ export function useItinerarySession() {
   const [session, setSession] = useState<Session | null>(null);
   const current = useRef<Session | null>(null);
   const inFlight = useRef<string | null>(null);
+  const initialStarted = useRef<string | null>(null);
   const mutation = useAgentFeedback();
   const client = useQueryClient();
   function replace(next: Session | null) {
@@ -38,10 +39,12 @@ export function useItinerarySession() {
   function clear() {
     replace(null);
     inFlight.current = null;
+    initialStarted.current = null;
     mutation.reset();
   }
   function begin(trip: Session["trip"]) {
     inFlight.current = null;
+    initialStarted.current = null;
     mutation.reset();
     replace({ id: crypto.randomUUID(), trip, votes: {}, acceptedVotes: {}, names: {}, accepted: null, turns: [] });
   }
@@ -97,9 +100,16 @@ export function useItinerarySession() {
       current_place_ids: results.map(p => p.id),
       feedback: Object.entries(active.votes).map(([place_id, vote]) => ({ place_id, vote })) });
   }
+  function startPlan(results: Recommendation[]) {
+    const active = current.current;
+    if (!active || active.turns.length || initialStarted.current === active.id) return false;
+    initialStarted.current = active.id;
+    chat(INITIAL_ITINERARY_PROMPT, results);
+    return true;
+  }
   const belongs = mutation.variables?.session_id === session?.id;
   return {
-    session, begin, clear, stage, generate, chat,
+    session, begin, clear, stage, generate, chat, startPlan,
     dirty: !!session && votesIdentity(session.votes) !== votesIdentity(session.acceptedVotes),
     busy: belongs && mutation.isPending,
     error: belongs && mutation.isError ? mutation.error.message : null,

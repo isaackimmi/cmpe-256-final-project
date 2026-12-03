@@ -58,9 +58,8 @@ function pass(label) {
       assert.equal(requests.at(-1).data.home_region_id, 'Q84');
       await checkpoint(mode + ': selected month/home reach real inference');
 
+      const pendingGeneration = page.waitForResponse(endpoint('agent/chat'), { timeout: 240000 });
       await open();
-      const pendingGeneration = page.waitForResponse(endpoint('agent/chat'));
-      await page.getByRole('button', { name: 'Plan my days', exact: true }).click();
       const generated = await pendingGeneration;
       assert.equal(generated.status(), 200, await generated.text());
       const acceptedToken = (await generated.json()).accepted_context;

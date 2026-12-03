@@ -11,6 +11,9 @@
   --edge: #d3dbd7;
   --blue: #0865db;
   --tint: #e6effc;
+  --morning: #8a5700;
+  --afternoon: #0f766e;
+  --evening: #7e22ce;
   --skeleton-fill: #94a3b5;
   --maptext: #60645c;
   --maphalo: #f7f6ed;
@@ -25,6 +28,9 @@
   --edge: #455057;
   --blue: #80b6ff;
   --tint: #253e5b;
+  --morning: #efc36f;
+  --afternoon: #7adacb;
+  --evening: #d6b4fc;
   --skeleton-fill: #728397;
   --maptext: #bac7c6;
   --maphalo: #252c34;
@@ -76,4 +82,12 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .itinerary-spinner { animation: none; }
+}
+
+/* Indeterminate motion only: no simulated percentages or completed planning steps. */
+@media (prefers-reduced-motion: no-preference) {
+  .itinerary-loading-route { animation: itinerary-route-flow 2s linear infinite; }
+}
+@keyframes itinerary-route-flow {
+  to { stroke-dashoffset: -20; }
 }

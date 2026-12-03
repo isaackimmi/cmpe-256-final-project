@@ -2,10 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Check, ExternalLink, LoaderCircle, MapPin, Sparkles, ThumbsDown, ThumbsUp, X } from "lucide-react";
+import { INITIAL_ITINERARY_PROMPT } from "../lib/itinerary";
 import type { ChatTurn, PlanStop, Recommendation, Vote } from "../lib/types";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "./ui/Dialog";
 import { Button } from "./ui/Button";
 import { Alert } from "./ui/Alert";
+import { ItineraryLoading } from "./ItineraryLoading";
 import { ItineraryDays, itineraryDays } from "./ItineraryDays";
 
 interface Props {
@@ -37,7 +39,7 @@ export function ItineraryDialog({ destination, results, votes, acceptedVotes, na
   useEffect(() => { setMessage(""); }, [turns.length]);
   useEffect(() => {
     if (!open) return;
-    const target = busy ? bottom.current : responseStart.current;
+    const target = busy && turns.length ? bottom.current : responseStart.current;
     const viewport = conversation.current;
     if (target && viewport) {
       viewport.scrollTo({ top: target.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop, behavior: "instant" });
@@ -47,7 +49,7 @@ export function ItineraryDialog({ destination, results, votes, acceptedVotes, na
   const days = itineraryDays(latest?.response.stops ?? []);
   const pending = Object.keys({ ...acceptedVotes, ...votes }).filter(id => votes[id] !== acceptedVotes[id]);
   const placeNames = { ...Object.fromEntries(results.map(p => [p.id, p.name])), ...names };
-  const displayed = latest ? latest.response.stops : results;
+  const displayed = latest?.response.stops ?? [];
   const visible = new Set(displayed.map(p => p.id));
   const saved = Object.entries(votes).filter(([id]) => !visible.has(id));
 
@@ -99,7 +101,7 @@ export function ItineraryDialog({ destination, results, votes, acceptedVotes, na
       <header className="border-b border-(--edge) px-5 py-4 sm:px-7">
         <div className="flex items-start justify-between gap-3">
           <div><DialogTitle className="text-xl font-semibold">Your {destination} travel buddy</DialogTitle>
-            <DialogDescription className="mt-1 text-sm text-(--muted)">{latest ? `${days.length} ${days.length === 1 ? "day" : "days"} · ${latest.response.stops.length} places to explore` : "A few favorites. A day that feels like you."}</DialogDescription></div>
+            <DialogDescription className="mt-1 text-sm text-(--muted)">{latest ? `${days.length} ${days.length === 1 ? "day" : "days"} · ${latest.response.stops.length} places to explore` : "A first plan to discover, then make your own."}</DialogDescription></div>
           <DialogClose asChild><Button variant="ghost" size="icon" aria-label="Close itinerary"><X aria-hidden="true" /></Button></DialogClose>
         </div>
         {days.length > 1 && <nav aria-label="Jump to day" className="mt-4 flex gap-2 overflow-x-auto pb-1">
@@ -109,24 +111,24 @@ export function ItineraryDialog({ destination, results, votes, acceptedVotes, na
       </header>
       <div ref={conversation} className="min-h-0 overflow-y-auto overscroll-contain px-4 py-6 sm:px-7 [scrollbar-color:var(--edge)_transparent]">
         <section aria-label="Planning conversation" className="mx-auto max-w-[44rem] space-y-6">
-          {!latest && <p className="max-w-[55ch] text-sm leading-relaxed text-(--muted)">Pick a few favorites, or tell me how many days you have and what you're in the mood for.</p>}
-          {!latest && <><h3 className="text-sm font-semibold">Start with your recommended places</h3>
-            <ol className="grid gap-3 sm:grid-cols-2">{results.map(p => <li key={p.id}>{card(p)}</li>)}</ol>
-            {!results.length && <p className="text-sm text-(--muted)">No places in this map view. Send a message to plan across the whole destination.</p>}
-          </>}
+          {!latest && (error ? <div className="mx-auto max-w-sm py-12 text-center">
+            <MapPin className="mx-auto mb-4 size-8 text-(--muted)" aria-hidden="true" />
+            <h2 className="text-lg font-semibold">Let's give your first plan another try</h2>
+            <p className="mt-2 text-sm leading-relaxed text-(--muted)">Your trip is saved. Retry below when you're ready.</p>
+          </div> : <ItineraryLoading />)}
           {turns.map((turn, index) => {
             const active = index === turns.length - 1;
             const previousIds = index > 0 ? new Set(turns[index - 1].response.stops.map(s => s.id)) : undefined;
             if (!active) return <details key={index} className="border-b border-(--edge) pb-3 text-sm text-(--muted)">
               <summary className="cursor-pointer py-2">Earlier plan · {turn.response.title}</summary>
-              <p className="mt-2 whitespace-pre-wrap text-sm">You: {turn.message}</p>
+              {turn.message !== INITIAL_ITINERARY_PROMPT && <p className="mt-2 whitespace-pre-wrap text-sm">You: {turn.message}</p>}
               <ol className="mt-3 space-y-1 pl-4">{turn.response.stops.map(p => <li key={p.id}>Day {p.day} · {p.period}: {p.name}</li>)}</ol>
             </details>;
             return <div key={index} className="space-y-5">
-              <div className="ml-auto max-w-[85%] rounded-xl bg-(--tint) p-3 text-sm leading-relaxed">
+              {turn.message !== INITIAL_ITINERARY_PROMPT && <div className="ml-auto max-w-[85%] rounded-xl bg-(--tint) p-3 text-sm leading-relaxed">
                 <p className="mb-1 text-xs font-semibold text-(--muted)">You</p><p className="whitespace-pre-wrap wrap-anywhere">{turn.message}</p>
                 {!!turn.feedback.length && <p className="mt-2 text-xs text-(--muted)">{turn.feedback.filter(v => v.vote === "like").length} likes · {turn.feedback.filter(v => v.vote === "dislike").length} dislikes sent</p>}
-              </div>
+              </div>}
               <div ref={responseStart}>
                 <h2 className="text-lg font-semibold">{turn.response.title}</h2>
                 {turn.response.stops.length && turn.response.message.length > 240 ? <details className="mt-1 text-sm text-(--muted)"><summary className="cursor-pointer py-1 text-xs underline-offset-4 hover:underline">Notes from your buddy</summary>
@@ -142,14 +144,14 @@ export function ItineraryDialog({ destination, results, votes, acceptedVotes, na
               <X className="size-3" aria-hidden="true" /> Undo {vote}: {placeNames[id] ?? id}</Button>)}</div>
           </details>}
           <div role="status" aria-live="polite" className="text-sm text-(--muted)">
-            {busy && <span className="inline-flex items-center gap-2"><LoaderCircle className="itinerary-spinner size-4" aria-hidden="true" />
+            {busy && <span className={latest ? "inline-flex items-center gap-2" : "sr-only"}><LoaderCircle className="itinerary-spinner size-4" aria-hidden="true" />
               Putting your days together…</span>}
             {!busy && latest && <span className="sr-only">{latest.response.title}. {latest.response.update_summary}</span>}
           </div>
           <div ref={bottom} />
         </section>
       </div>
-      <form className="border-t border-(--edge) px-4 pt-3 pb-4 sm:px-7" onSubmit={event => { event.preventDefault(); submit(); }}>
+      {latest ? <form className="border-t border-(--edge) px-4 pt-3 pb-4 sm:px-7" onSubmit={event => { event.preventDefault(); submit(); }}>
         {!!pending.length && <div aria-label="Pending preferences" className="mb-3 flex max-h-28 flex-wrap gap-2 overflow-y-auto">
           {pending.map(id => <Button key={id} type="button" variant="outline" disabled={busy}
             className="h-auto min-h-10 max-w-full min-w-0 rounded-lg border-(--edge) text-left whitespace-normal"
@@ -175,7 +177,10 @@ export function ItineraryDialog({ destination, results, votes, acceptedVotes, na
           </Button>
         </div>
         <p className="mt-2 text-xs leading-relaxed text-(--muted)">{dirty ? "Your feedback will be applied when you send. " : ""}AI suggestions · Check hours and travel before visiting.</p>
-      </form>
+      </form> : <footer className="border-t border-(--edge) px-5 py-4 sm:px-7">
+        {error ? <Alert>{error} <Button type="button" variant="outline" disabled={busy} onClick={retry}>Retry</Button></Alert>
+          : <p className="text-center text-sm text-(--muted)">First, discover the places. Then like, skip, and fine-tune your days.</p>}
+      </footer>}
     </DialogContent>
   </Dialog>;
 }

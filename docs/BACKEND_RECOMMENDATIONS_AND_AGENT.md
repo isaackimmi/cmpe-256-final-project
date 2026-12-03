@@ -293,8 +293,11 @@ Invalid, expired, mismatched or obsolete contexts return a clear 409 instead of 
 ## Conversational planner
 
 The current **Build itinerary** dialog sends `POST /api/agent/chat` →
-`POST /agent/chat`. The earlier flow tables above describe the retained vote-only
-API; voting, browsing and dialog open/close still never call the LLM by themselves.
+`POST /agent/chat`. The earlier flow tables above describe the retained vote-only API. The first
+**Build itinerary** click automatically sends one starter request per session.
+Subsequent dialog open/close, browsing and voting do not call the LLM. Closing
+while planning lets the request continue; reopening shows the same pending or
+completed plan. Initial failures require explicit Retry, including after reopening.
 
 The request contains the same trip/session identity, `current_place_ids` and full
 `feedback` snapshot as `/agent/feedback`, plus `message` (1–2,000 characters) and
@@ -326,12 +329,20 @@ then applies viewport bounds, without another LLM call. Undoing votes or sending
 new instructions generates a new signed plan. The legacy no-vote endpoint now
 preserves the served long-tail ordering instead of re-sorting raw scores.
 
+Before the first plan returns, the dialog shows an indeterminate route/skeleton
+loading state, without preview places, voting controls or a composer. It introduces
+each place first; only then can the traveler vote and send refinement messages.
+The bootstrap prompt is stored in conversation history but is not displayed as if
+the traveler typed it. Loading motion respects reduced-motion preferences.
+
 The dialog renders assistant text followed by place cards with category/locality,
 a short AI-written description, map lookup, and Like/Dislike buttons. Preferences
 are staged as rounded rectangular boxes above the composer. Send applies them;
 new places after the first plan are marked **New addition**, and accepted likes
 show **Favorite kept**. Plans are grouped into separate Day sections, with a
-chronological vertical sequence and decorative curved dashed connectors. Header
+chronological vertical sequence and decorative blue curved dashed connectors
+with arrows toward stops. Morning, Afternoon and Evening have distinct
+theme-aware text/icon colors in addition to their labels. Header
 buttons jump directly to a day. These connectors indicate sequence, not a verified
 walking route. Short buddy notes remain visible; legacy notes over 240 characters
 and earlier plans are collapsed by default.
@@ -351,6 +362,7 @@ hours, prices, availability, travel times and walkability are not verified.
 Validation: `tests/test_agent_chat.py` covers grounding, favorites, revisions,
 signed browsing, input limits, provider failures and exhausted pools. The opt-in
 `frontend` command `npm run test:e2e` uses real catalogs/ranking and explicitly
-mocked chat replies to check desktop/mobile voting, history, additions, failures,
-retry snapshots and fresh-session resets. `tests/hybrid.e2e.cjs` is the optional
+mocked chat replies to check one automatic first call, no preview cards, pending
+reopen, desktop/mobile voting, history, additions, failures, retry snapshots,
+fresh-session resets and stale responses. `tests/hybrid.e2e.cjs` is the optional
 live-provider suite and requires the configured LLM.
