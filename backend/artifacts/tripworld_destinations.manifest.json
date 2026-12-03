@@ -3,8 +3,9 @@
   "database": {
     "file": "tripworld_destinations.sqlite",
     "schema_version": 2,
-    "size_bytes": 425984,
-    "sha256": "1a0d8b6a857dcb774b6dd1fd4c37f9b82bb98d7976dedb687babf732e472324c"
+    "size_bytes": 471040,
+    "sha256": "a56df660ce5de74ab5f069da50db2e9374dc09332b9391ac588e7755decb54ed",
+    "search_index_version": 2
   },
   "source": {
     "dataset": "CRUISEResearchGroup/TripWorld",

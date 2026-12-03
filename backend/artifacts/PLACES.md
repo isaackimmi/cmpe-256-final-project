@@ -3,12 +3,20 @@
 `places.manifest.json` pins the compressed release URL, both SHA-256 hashes,
 sizes, row count, build revision, and input hashes. Its `_purpose` describes how
 the installer uses it. The 149 MiB SQLite database is distributed as a release
-asset instead of being checked into Git.
+asset instead of being checked into Git. Installation then builds version 2
+search indexes from this checksum-verified source. The indexed file is larger
+than the release database; source hashes still describe the original release,
+not the derived indexed file. Its metadata records `installed_source_sha256`
+and `search_index_version` for cache validation.
 
 `backend.install_place_catalog` installs it for the local launcher and Render
 build, using only Python's standard library. Installation is atomic: interrupted
 downloads, corrupt archives, wrong checksums, wrong counts, and failed integrity
 checks leave the previous database intact. Matching cached files work offline.
+Index builds and integrity checks finish in a private temporary database before
+atomic replacement. A matching legacy release already on disk can be upgraded
+without downloading it again. A cache with another source hash is reinstalled.
+The default Render build needs no new release upload or configuration changes.
 
 The release contains 535,862 places from the 687,173-row cleaned POI catalog.
 The merged `backend.place_catalog` exporter keeps recommendable places with
