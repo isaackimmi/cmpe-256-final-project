@@ -6,6 +6,7 @@ import type { ChatTurn, PlanStop, Recommendation, Vote } from "../lib/types";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "./ui/Dialog";
 import { Button } from "./ui/Button";
 import { Alert } from "./ui/Alert";
+import { ItineraryDays, itineraryDays } from "./ItineraryDays";
 
 interface Props {
   destination: string;
@@ -43,6 +44,7 @@ export function ItineraryDialog({ destination, results, votes, acceptedVotes, na
     }
   }, [turns.length, busy, open]);
   const latest = turns.at(-1);
+  const days = itineraryDays(latest?.response.stops ?? []);
   const pending = Object.keys({ ...acceptedVotes, ...votes }).filter(id => votes[id] !== acceptedVotes[id]);
   const placeNames = { ...Object.fromEntries(results.map(p => [p.id, p.name])), ...names };
   const displayed = latest ? latest.response.stops : results;
@@ -53,16 +55,23 @@ export function ItineraryDialog({ destination, results, votes, acceptedVotes, na
     if (busy || (!message.trim() && !canGenerate)) return;
     send(message.trim() || (generated ? "Update my days with these preferences. Keep my favorites and tell me what's new." : "Plan my days around these places. Give me a thoughtful mix and explain your choices."));
   }
+  function jumpToDay(day: number) {
+    const viewport = conversation.current;
+    const section = viewport?.querySelector<HTMLElement>(`#itinerary-day-${day}`);
+    if (viewport && section) {
+      viewport.scrollTo({ top: section.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop - 20, behavior: "instant" });
+      section.focus({ preventScroll: true });
+    }
+  }
   function card(place: Recommendation | PlanStop, previousIds?: Set<string>) {
     const stop = "day" in place ? place : null;
     const fresh = previousIds && !previousIds.has(place.id);
-    return <li key={place.id} className="min-w-0 rounded-xl border border-(--edge) bg-(--surface) p-4">
+    return <article aria-label={place.name} className="min-w-0 rounded-xl border border-(--edge) bg-(--surface) p-4 sm:p-5">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-(--muted)">
-        {stop && <span>Day {stop.day} · {stop.period}</span>}
         {fresh && <span className="text-(--blue)">New addition</span>}
         {acceptedVotes[place.id] === "like" && <span className="inline-flex items-center gap-1"><Check className="size-3" aria-hidden="true" /> Favorite kept</span>}
       </div>
-      <h3 className="mt-1 text-base font-semibold wrap-anywhere">{place.name}</h3>
+      <h4 className="mt-1 text-base leading-snug font-semibold wrap-anywhere sm:text-lg">{place.name}</h4>
       <div className="mt-1 flex items-start gap-1 text-xs text-(--muted)"><MapPin className="mt-px size-3 shrink-0" aria-hidden="true" />
         <span>{[place.category || "Place to explore", place.locality].filter(Boolean).join(" · ")}</span>
       </div>
@@ -79,42 +88,52 @@ export function ItineraryDialog({ destination, results, votes, acceptedVotes, na
           Look it up <ExternalLink className="size-3" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
         </a>
       </div>
-    </li>;
+    </article>;
   }
 
   return <Dialog open={open} onOpenChange={setOpen}>
     <DialogTrigger asChild><Button size="sm" disabled={!enabled} className="rounded-lg bg-[#0865db] text-white hover:bg-[#075cc5]">
       <Sparkles aria-hidden="true" className="size-4" /> Build itinerary
     </Button></DialogTrigger>
-    <DialogContent className="fixed top-1/2 left-1/2 z-50 grid h-[min(54rem,94dvh)] w-[min(52rem,96vw)] min-w-0 -translate-1/2 grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden rounded-2xl bg-(--surface) text-(--ink) shadow-xl">
-      <header className="flex items-start justify-between gap-3 border-b border-(--edge) px-5 py-4">
-        <div><DialogTitle className="text-xl font-semibold">Your {destination} travel buddy</DialogTitle>
-          <DialogDescription className="mt-1 text-sm text-(--muted)">A few ideas, your favorites, and days that feel like you.</DialogDescription></div>
-        <DialogClose asChild><Button variant="ghost" size="icon" aria-label="Close itinerary"><X aria-hidden="true" /></Button></DialogClose>
+    <DialogContent className="fixed top-1/2 left-1/2 z-50 grid h-[min(54rem,94dvh)] w-[min(56rem,96vw)] min-w-0 -translate-1/2 grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden rounded-2xl bg-(--surface) text-(--ink) shadow-xl">
+      <header className="border-b border-(--edge) px-5 py-4 sm:px-7">
+        <div className="flex items-start justify-between gap-3">
+          <div><DialogTitle className="text-xl font-semibold">Your {destination} travel buddy</DialogTitle>
+            <DialogDescription className="mt-1 text-sm text-(--muted)">{latest ? `${days.length} ${days.length === 1 ? "day" : "days"} · ${latest.response.stops.length} places to explore` : "A few favorites. A day that feels like you."}</DialogDescription></div>
+          <DialogClose asChild><Button variant="ghost" size="icon" aria-label="Close itinerary"><X aria-hidden="true" /></Button></DialogClose>
+        </div>
+        {days.length > 1 && <nav aria-label="Jump to day" className="mt-4 flex gap-2 overflow-x-auto pb-1">
+          {days.map(([day, places]) => <Button key={day} type="button" variant="outline" disabled={busy} className="min-h-10 rounded-lg border-(--edge) px-3 hover:bg-(--tint)"
+            onClick={() => jumpToDay(day)} aria-label={`Day ${day}, ${places.length} stops`}><span className="font-semibold">Day {day}</span><span className="text-xs text-(--muted)">{places.length} stops</span></Button>)}
+        </nav>}
       </header>
-      <div ref={conversation} className="min-h-0 overflow-y-auto overscroll-contain px-5 py-5 [scrollbar-color:var(--edge)_transparent]">
+      <div ref={conversation} className="min-h-0 overflow-y-auto overscroll-contain px-4 py-6 sm:px-7 [scrollbar-color:var(--edge)_transparent]">
         <section aria-label="Planning conversation" className="mx-auto max-w-[44rem] space-y-6">
-          <div className="max-w-[60ch] text-sm leading-relaxed">
-            <p className="font-semibold">Let's plan days you'll look forward to.</p>
-            <p className="mt-1 text-(--muted)">Tell me your pace, how many days you have, or what you're in the mood for. Like a place to keep it; dislike one and I'll find something else.</p>
-          </div>
+          {!latest && <p className="max-w-[55ch] text-sm leading-relaxed text-(--muted)">Pick a few favorites, or tell me how many days you have and what you're in the mood for.</p>}
           {!latest && <><h3 className="text-sm font-semibold">Start with your recommended places</h3>
-            <ol className="grid gap-3 sm:grid-cols-2">{results.map(p => card(p))}</ol>
+            <ol className="grid gap-3 sm:grid-cols-2">{results.map(p => <li key={p.id}>{card(p)}</li>)}</ol>
             {!results.length && <p className="text-sm text-(--muted)">No places in this map view. Send a message to plan across the whole destination.</p>}
           </>}
           {turns.map((turn, index) => {
             const active = index === turns.length - 1;
             const previousIds = index > 0 ? new Set(turns[index - 1].response.stops.map(s => s.id)) : undefined;
-            return <div key={index} className="space-y-4">
+            if (!active) return <details key={index} className="border-b border-(--edge) pb-3 text-sm text-(--muted)">
+              <summary className="cursor-pointer py-2">Earlier plan · {turn.response.title}</summary>
+              <p className="mt-2 whitespace-pre-wrap text-sm">You: {turn.message}</p>
+              <ol className="mt-3 space-y-1 pl-4">{turn.response.stops.map(p => <li key={p.id}>Day {p.day} · {p.period}: {p.name}</li>)}</ol>
+            </details>;
+            return <div key={index} className="space-y-5">
               <div className="ml-auto max-w-[85%] rounded-xl bg-(--tint) p-3 text-sm leading-relaxed">
                 <p className="mb-1 text-xs font-semibold text-(--muted)">You</p><p className="whitespace-pre-wrap wrap-anywhere">{turn.message}</p>
                 {!!turn.feedback.length && <p className="mt-2 text-xs text-(--muted)">{turn.feedback.filter(v => v.vote === "like").length} likes · {turn.feedback.filter(v => v.vote === "dislike").length} dislikes sent</p>}
               </div>
-              <div ref={active ? responseStart : undefined}><h3 className="text-lg font-semibold">{turn.response.title}</h3>
-                <p className="mt-2 max-w-[65ch] whitespace-pre-wrap text-sm leading-relaxed text-(--muted)">{turn.response.message}</p></div>
-              {active ? <ol className="grid gap-3 sm:grid-cols-2">{turn.response.stops.map(p => card(p, previousIds))}</ol>
-                : <details className="text-sm text-(--muted)"><summary className="cursor-pointer py-2">Earlier plan · {turn.response.stops.length} stops</summary>
-                  <ol className="space-y-1 pl-4">{turn.response.stops.map(p => <li key={p.id}>Day {p.day} · {p.period}: {p.name}</li>)}</ol></details>}
+              <div ref={responseStart}>
+                <h2 className="text-lg font-semibold">{turn.response.title}</h2>
+                {turn.response.stops.length && turn.response.message.length > 240 ? <details className="mt-1 text-sm text-(--muted)"><summary className="cursor-pointer py-1 text-xs underline-offset-4 hover:underline">Notes from your buddy</summary>
+                  <p className="mt-1 max-w-[65ch] whitespace-pre-wrap leading-relaxed">{turn.response.message}</p>
+                </details> : <p className="mt-2 text-sm leading-relaxed text-(--muted)">{turn.response.message}</p>}
+              </div>
+              <ItineraryDays stops={turn.response.stops} renderPlace={place => card(place, previousIds)} />
             </div>;
           })}
           {!!saved.length && <details className="text-sm text-(--muted)"><summary className="cursor-pointer py-2">Saved preferences ({saved.length})</summary>
@@ -124,13 +143,13 @@ export function ItineraryDialog({ destination, results, votes, acceptedVotes, na
           </details>}
           <div role="status" aria-live="polite" className="text-sm text-(--muted)">
             {busy && <span className="inline-flex items-center gap-2"><LoaderCircle className="itinerary-spinner size-4" aria-hidden="true" />
-              Planning your days and finding room for your favorites. This can take a few minutes.</span>}
+              Putting your days together…</span>}
             {!busy && latest && <span className="sr-only">{latest.response.title}. {latest.response.update_summary}</span>}
           </div>
           <div ref={bottom} />
         </section>
       </div>
-      <form className="border-t border-(--edge) px-5 pt-3 pb-4" onSubmit={event => { event.preventDefault(); submit(); }}>
+      <form className="border-t border-(--edge) px-4 pt-3 pb-4 sm:px-7" onSubmit={event => { event.preventDefault(); submit(); }}>
         {!!pending.length && <div aria-label="Pending preferences" className="mb-3 flex max-h-28 flex-wrap gap-2 overflow-y-auto">
           {pending.map(id => <Button key={id} type="button" variant="outline" disabled={busy}
             className="h-auto min-h-10 max-w-full min-w-0 rounded-lg border-(--edge) text-left whitespace-normal"
@@ -155,7 +174,7 @@ export function ItineraryDialog({ destination, results, votes, acceptedVotes, na
             <span className="hidden sm:inline">{generated ? "Update plan" : "Plan my days"}</span>
           </Button>
         </div>
-        <p className="mt-2 text-xs leading-relaxed text-(--muted)">{dirty ? "Your feedback will be applied when you send. " : ""}AI-written suggestions from recommended places. Check hours and travel details before visiting.</p>
+        <p className="mt-2 text-xs leading-relaxed text-(--muted)">{dirty ? "Your feedback will be applied when you send. " : ""}AI suggestions · Check hours and travel before visiting.</p>
       </form>
     </DialogContent>
   </Dialog>;

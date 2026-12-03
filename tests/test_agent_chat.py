@@ -78,7 +78,8 @@ def test_revision_excludes_dislike_preserves_favorite_and_changes_plan(configure
 
 @pytest.mark.parametrize("data", [draft(("invented-place",)), draft(("demo-market", "demo-market")),
                                      {**draft(), "stops": []}, {**draft(), "title": ""},
-                                     {**draft(), "unexpected": True},
+                                     {**draft(), "unexpected": True}, {**draft(), "message": "x" * 241},
+                                     {**draft(), "stops": [{**draft()["stops"][0], "description": "x" * 321}]},
                                      {**draft(), "stops": [{**draft()["stops"][0], "day": 8}]},
                                      {**draft(), "stops": list(reversed(draft()["stops"]))}])
 def test_invalid_plans_rejected(data, configured):

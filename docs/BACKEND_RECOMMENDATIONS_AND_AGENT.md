@@ -312,8 +312,9 @@ More than ten favorites returns 422, asking the user to remove a like.
 
 Output is strictly validated: a title, assistant message, and 1–10 unique stops
 with grounded place IDs, day 1–7, chronological Morning/Afternoon/Evening periods,
-and short descriptions. Catalog names, categories, coordinates and model
-explanations come from the server. Unknown IDs, duplicate stops, nonchronological
+and descriptions of up to 320 characters. The separate assistant note is limited
+to 240 characters; useful place detail belongs on each stop. Catalog names,
+categories, coordinates and model explanations come from the server. Unknown IDs, duplicate stops, nonchronological
 stops or missing favorites return 502; provider unavailability is 503 and timeout
 is 504. An exhausted candidate pool returns an empty plan with guidance to undo a
 dislike, without calling the LLM. Failure preserves the previous accepted plan.
@@ -329,8 +330,12 @@ The dialog renders assistant text followed by place cards with category/locality
 a short AI-written description, map lookup, and Like/Dislike buttons. Preferences
 are staged as rounded rectangular boxes above the composer. Send applies them;
 new places after the first plan are marked **New addition**, and accepted likes
-show **Favorite kept**. Older plans collapse to stop lists. Loading leaves the
-current plan readable; controls are disabled during submission. Manual Retry
+show **Favorite kept**. Plans are grouped into separate Day sections, with a
+chronological vertical sequence and decorative curved dashed connectors. Header
+buttons jump directly to a day. These connectors indicate sequence, not a verified
+walking route. Short buddy notes remain visible; legacy notes over 240 characters
+and earlier plans are collapsed by default.
+Loading leaves the current plan readable; controls are disabled during submission. Manual Retry
 resends the failed snapshot. Late responses for other sessions are ignored.
 
 `AGENT_CHAT_TIMEOUT_S` defaults to 180 (maximum 240), independently of the retained

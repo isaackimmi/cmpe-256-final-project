@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const URL = process.env.QA_BASE_URL || 'http://127.0.0.1:3142';
 const OUT = process.env.QA_OUTPUT_DIR || '/tmp/tripworld-buddy-ui-qa';
+const LEGACY_NOTE = 'An earlier verbose response that should stay available without overwhelming the day plan. '.repeat(8);
 fs.mkdirSync(OUT, { recursive: true });
 
 (async () => {
@@ -27,14 +28,15 @@ fs.mkdirSync(OUT, { recursive: true });
           return route.fulfill({ status: 503, json: { detail: 'Simulated planner offline. Please retry.' } });
         }
         await new Promise(resolve => { release = resolve; });
-        const ids = requests.length === 1 ? [0, 1, 2, 3] : [0, 2, 3, 4];
+        const ids = requests.length === 1 ? [0, 1, 2, 3, 4, 5] : [0, 2, 3, 4, 6, 7];
         const results = ids.map((i, n) => ({ ...initial.results[i], rank: n + 1 }));
         await route.fulfill({ json: {
           model_version: initial.model_version, results, accepted_context: `ui-test-token-${requests.length}`,
           added_place_ids: results.map(s => s.id).filter(id => !req.current_place_ids.includes(id)),
           removed_place_ids: req.current_place_ids.filter(id => !results.some(s => s.id === id)),
-          update_summary: 'Your days are ready.', title: 'Two easy days', message: 'Your favorite stays, with a new place to explore.',
-          stops: results.map((p, n) => ({ ...p, day: n < 2 ? 1 : 2, period: n % 2 ? 'Afternoon' : 'Morning', description: 'An AI-written suggestion based on this recommended place.' })),
+          update_summary: 'Your days are ready.', title: 'Two easy days', message: requests.length === 1 ? LEGACY_NOTE : 'Your favorite stays, with a new place to explore.',
+          stops: results.map((p, n) => ({ ...p, day: n < 3 ? 1 : 2, period: ['Morning', 'Afternoon', 'Evening'][n % 3],
+            description: `${p.category || 'A local stop'} to explore at your own pace. ${n % 3 === 0 ? 'Start the day with a little time to wander.' : n % 3 === 1 ? 'Leave room to take a break along the way.' : 'A final stop to round off your day.'}` })),
         } });
       });
       // Fake tokens are intentional; accepted browsing is covered by backend tests.
@@ -74,6 +76,7 @@ fs.mkdirSync(OUT, { recursive: true });
       release();
       await dialog.getByRole('heading', { name: 'Two easy days' }).waitFor();
       assert.equal(await composer.inputValue(), '');
+      assert.equal(await dialog.getByText(LEGACY_NOTE, { exact: true }).isVisible(), false);
       assert.equal(requests[0].message, 'Two relaxed days please');
       assert.equal(requests[0].feedback[0].vote, 'like');
       await rate(1, 'Dislike').click();
@@ -81,7 +84,7 @@ fs.mkdirSync(OUT, { recursive: true });
       await sendHeld();
       assert.equal(requests[1].history.length, 2);
       release();
-      await dialog.getByText('New addition', { exact: true }).waitFor();
+      await dialog.getByText('New addition', { exact: true }).first().waitFor();
       assert.equal(await rate(0, 'Like').getAttribute('aria-pressed'), 'true');
       assert.equal(await dialog.getByRole('button', { name: `Like ${initial.results[1].name}`, exact: true }).count(), 0);
       fail = true;
@@ -89,13 +92,23 @@ fs.mkdirSync(OUT, { recursive: true });
       await send().click();
       await dialog.getByRole('alert').waitFor();
       assert.equal(await composer.inputValue(), 'Try another version');
-      assert.equal(await dialog.getByRole('heading', { name: 'Two easy days' }).count(), 2);
+      assert.equal(await dialog.getByRole('heading', { name: 'Two easy days' }).count(), 1);
       const retry = page.waitForRequest('**/api/agent/chat');
       await page.getByRole('button', { name: 'Retry', exact: true }).click();
       await retry;
       assert.deepEqual(requests[2], requests[3]);
       release();
       await page.getByRole('alert').waitFor({ state: 'hidden' });
+      const firstDay = dialog.getByRole('region', { name: 'Day 1', exact: true });
+      const secondDay = dialog.getByRole('region', { name: 'Day 2', exact: true });
+      assert.equal(await firstDay.getByRole('article').count(), 3);
+      assert.equal(await secondDay.getByRole('article').count(), 3);
+      assert.equal(await dialog.getByText('Your favorite stays, with a new place to explore.', { exact: true }).isVisible(), true);
+      await dialog.getByRole('button', { name: 'Day 2, 3 stops', exact: true }).click();
+      const conversationTop = await dialog.locator('[aria-label="Planning conversation"]').evaluate(el => el.parentElement.getBoundingClientRect().top);
+      const secondDayTop = (await secondDay.boundingBox()).y;
+      assert(Math.abs(secondDayTop - conversationTop - 20) < 2, 'Day navigation scrolls to the requested day');
+      await dialog.getByRole('button', { name: 'Day 1, 3 stops', exact: true }).click();
       await composer.fill('An unsent message');
       const box = await dialog.boundingBox();
       const header = await dialog.getByRole('heading', { name: /Your .* travel buddy/ }).boundingBox();
@@ -123,7 +136,7 @@ fs.mkdirSync(OUT, { recursive: true });
       await page.waitForFunction(() => !document.querySelector('#planner-message')?.disabled);
       assert.equal(await composer.inputValue(), '');
       assert.equal(await dialog.getByRole('heading', { name: 'Two easy days' }).count(), 0);
-      console.log('PASS', mobile ? 'mobile' : 'desktop', 'staged votes, chat/history, favorites, additions, failure/retry, viewport containment, fresh-session reset, stale-response protection');
+      console.log('PASS', mobile ? 'mobile' : 'desktop', 'day sections/navigation, concise notes, staged votes, chat/history, favorites, additions, failure/retry, containment, fresh-session reset, stale responses');
       await context.close();
     }
   } finally { await browser.close(); }
