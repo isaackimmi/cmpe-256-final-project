@@ -11,7 +11,7 @@ was reused. See [local hybrid setup](LOCAL_HYBRID.md).
 
 This document defines the required behavior for PRs #13–#15, rather than claiming every part is already implemented. It supersedes the earlier vote-triggered Gemini calls and viewport-triggered feedback resets.
 
-The workflow produces a list of places. The **Build itinerary** dialog does not collect dates, durations, free-text constraints, or routes. It does not calculate distances or generate a day-by-day schedule.
+The original vote-only contract below remains supported by `/agent/feedback`. The **Build itinerary** UI now uses the [conversational planner](#conversational-planner) to accept free-text requests and produce day/period place cards. Plans are suggestions, without verified schedules or routing.
 
 ## Current code and intended boundaries
 
@@ -253,7 +253,7 @@ Render the latest successful results for the current session, accepted-context r
 3. Feedback backend: explicit generation, full-pool validation, reusable accepted context, ranking adjustments, and provider/error tests.
 4. Dialog and frontend wiring: pending voting, explicit Generate/Update, session/viewport separation, race protection, manual retry, and responsive checks.
 
-Real ML serving, accounts/database persistence, chat, live research, scheduling, and geographic planning remain outside this stack. Review the original Stage 3 PRD as background; the narrower feedback-only scope above governs this implementation.
+Accounts/database persistence, live research, verified opening hours and exact route scheduling remain outside this stack. Conversational planning is described below. Review the original Stage 3 PRD as background; the narrower feedback-only scope above governs this implementation.
 
 ## Implemented service boundaries
 
@@ -288,3 +288,81 @@ Use a versioned HMAC-SHA256 token signed with server-only `ITINERARY_SIGNING_KEY
 The token contains the session ID, destination ID, normalized visited-ID set, accepted votes, category weights, liked positions and expiry (24 hours). The signature covers the complete payload. It is **not encrypted** and is not an authentication credential; store no sensitive data in it. The frontend holds it in memory and treats it as opaque. The backend verifies signature in constant time, schema/version/expiry, matching session/trip, candidate eligibility and category/position consistency. Never accept unsigned client weights or scores. Bounds are deliberately outside the token scope so it works across viewports.
 
 Invalid, expired, mismatched or obsolete contexts return a clear 409 instead of silently reverting to unadjusted results. The user can explicitly regenerate to obtain a fresh token. Explicit generation can renew a correctly signed expired token for the same session; ordinary browsing never accepts an expired token. Generation failure leaves the previous accepted token unchanged. Stateless signatures prevent tampering, not replay of an earlier valid token within its session; frontend session/request guards prevent stale asynchronous responses from becoming current. Tokens are not durable user storage.
+
+
+## Conversational planner
+
+The current **Build itinerary** dialog sends `POST /api/agent/chat` →
+`POST /agent/chat`. The earlier flow tables above describe the retained vote-only API. The first
+**Build itinerary** click automatically sends one starter request per session.
+Subsequent dialog open/close, browsing and voting do not call the LLM. Closing
+while planning lets the request continue; reopening shows the same pending or
+completed plan. Initial failures require explicit Retry, including after reopening.
+
+The request contains the same trip/session identity, `current_place_ids` and full
+`feedback` snapshot as `/agent/feedback`, plus `message` (1–2,000 characters) and
+optional `history` (up to 12 user/assistant messages, 2,000 characters each).
+Chat always plans across the whole destination; it rejects non-null `bounds`.
+The UI clears its viewport when sending. Changed trip inputs or a fresh search
+clear conversation, draft text, votes and accepted context together.
+
+The backend validates identity/IDs/signing configuration first, calculates exact
+net category votes, and supplies up to 40 ranked eligible candidates plus all
+explicit favorites to the LLM. Natural-language requests guide its selection from
+that pool. This does not retrain the ranker or retrieve beyond the current pool.
+Explicit dislikes are excluded; all explicit favorites must remain in a plan.
+More than ten favorites returns 422, asking the user to remove a like.
+
+Output is strictly validated: a title, assistant message, and 1–10 unique stops
+with grounded place IDs, day 1–7, chronological Morning/Afternoon/Evening periods,
+and descriptions of up to 320 characters. The separate assistant note is limited
+to 240 characters; useful place detail belongs on each stop. Catalog names,
+categories, coordinates and model explanations come from the server. Unknown IDs, duplicate stops, nonchronological
+stops or missing favorites return 502; provider unavailability is 503 and timeout
+is 504. An exhausted candidate pool returns an empty plan with guidance to undo a
+dislike, without calling the LLM. Failure preserves the previous accepted plan.
+
+The response extends `FeedbackResponse` with `title`, `message`, and `stops`.
+Selected stop IDs are signed as `planned_place_ids` in the existing version-2
+context; older tokens remain readable. `/recommendations` reuses that exact order,
+then applies viewport bounds, without another LLM call. Undoing votes or sending
+new instructions generates a new signed plan. The legacy no-vote endpoint now
+preserves the served long-tail ordering instead of re-sorting raw scores.
+
+Before the first plan returns, the dialog shows an indeterminate route/skeleton
+loading state, without preview places, voting controls or a composer. It introduces
+each place first; only then can the traveler vote and send refinement messages.
+The bootstrap prompt is stored in conversation history but is not displayed as if
+the traveler typed it. Loading motion respects reduced-motion preferences.
+
+The dialog renders assistant text followed by place cards with category/locality,
+a short AI-written description, map lookup, and Like/Dislike buttons. Preferences
+are staged as rounded rectangular boxes above the composer. Send applies them;
+new places after the first plan are marked **New addition**, and accepted likes
+show **Favorite kept**. Plans are grouped into separate Day sections, with a
+chronological vertical sequence and decorative blue curved dashed connectors
+with arrows toward stops. Morning, Afternoon and Evening have distinct
+theme-aware text/icon colors in addition to their labels. Header
+buttons jump directly to a day. These connectors indicate sequence, not a verified
+walking route. Short buddy notes remain visible; legacy notes over 240 characters
+and earlier plans are collapsed by default.
+Loading leaves the current plan readable; controls are disabled during submission. Manual Retry
+resends the failed snapshot. Late responses for other sessions are ignored.
+
+`AGENT_CHAT_TIMEOUT_S` defaults to 180 (maximum 240), independently of the retained
+vote-only 8-second budget. The Next.js chat proxy waits up to 250 seconds and the
+route declares `maxDuration=300`; production hosting may impose a lower limit.
+Both configured Gemini and OpenAI-compatible providers support this endpoint.
+
+Coordinates are included so the model can group nearby stops. Geography and
+free-text constraints are prompt-guided, not guaranteed route optimization.
+Descriptions are generated suggestions, with no live venue research. Opening
+hours, prices, availability, travel times and walkability are not verified.
+
+Validation: `tests/test_agent_chat.py` covers grounding, favorites, revisions,
+signed browsing, input limits, provider failures and exhausted pools. The opt-in
+`frontend` command `npm run test:e2e` uses real catalogs/ranking and explicitly
+mocked chat replies to check one automatic first call, no preview cards, pending
+reopen, desktop/mobile voting, history, additions, failures, retry snapshots,
+fresh-session resets and stale responses. `tests/hybrid.e2e.cjs` is the optional
+live-provider suite and requires the configured LLM.

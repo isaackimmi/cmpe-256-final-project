@@ -57,8 +57,8 @@ the endpoint still serves the bundled destination catalog.
 The four-file automatic deployment package below covers the popularity path;
 the hybrid local run uses its additional embedding/checkpoint files directly.
 
-The Render build and local launcher can install a versioned model archive before
-startup. Set **both** `TRIPWORLD_MODEL_BUNDLE_URL` (an HTTPS download URL) and
+The Render build requires a versioned model archive before startup; local setup
+keeps model installation optional so catalog-only development remains available. Set **both** `TRIPWORLD_MODEL_BUNDLE_URL` (an HTTPS download URL) and
 `TRIPWORLD_MODEL_BUNDLE_SHA256` (the independently verified archive checksum).
 These are deployment settings, not Gemini credentials. The archive is downloaded,
 verified, safely staged, and selected atomically under `data/model-serving/current`.
@@ -97,7 +97,22 @@ recorded in the integration report. [Backend integration report](../ml/ranking/i
 retrieval version, and destination coverage. Missing assets or inference errors
 return 503. The Render Blueprint uses `/ready` so a search-only process cannot
 be mistaken for a working recommender deployment. Next.js exposes `/api/ready`.
-Provision and verify the bundle **before deploying this PR**.
+Provision and verify the bundle before deploying. The Render build runs
+`python -m backend.install_model_bundle --required` before the catalog download,
+so missing model settings produce a specific build error instead of a startup
+that repeatedly fails `/ready`.
+
+The Blueprint declares both bundle variables with `sync: false`. For an existing
+Render service, set them in its **Environment** page: adding `sync: false` to a
+Blueprint does not populate settings on an already-created service. Re-deploy,
+then require `/ready` to return HTTP 200 and the expected real model version.
+Installing `places.sqlite` alone cannot satisfy readiness. Keep `/ready` as the
+health check; switching to `/health` would conceal missing recommendation models.
+
+The local hybrid Two-Tower bundle is a different format and needs additional
+embeddings, checkpoint, PyTorch and explicit hybrid paths. Do not upload that
+archive to the four-file installer or silently substitute a popularity model.
+The deployment owner must select and host a compatible, approved release.
 
 The earlier audit measured a 1.3 GiB startup peak, exceeding Render's free 512 MiB
 plan. The loader now retains compact Arrow strings and avoids a duplicate POI-ID
@@ -123,7 +138,7 @@ export AGENT_LLM_API_KEY=...                           # optional bearer token
 
 The server must support `response_format` with `json_schema`. The prompt,
 validation and status codes (503 unavailable, 504 timeout, 502 invalid output)
-match Gemini's. Keep the timeout below the Next.js proxy's 10-second limit. A
+match Gemini's. For the vote-only endpoint, keep the timeout below its Next.js proxy's 10-second limit. A
 local model can be several seconds slower on the first request after it idles,
 so send one warm-up generation before a demo.
 
@@ -183,3 +198,29 @@ Source limitation: names and aliases reflect the pinned release, not all world
 cities. Maui is not a destination label/alias here. An upstream oddity remains:
 `Q187153` is labeled `14th arrondissement of Paris` but maps to Osaka (`Q35765`),
 so Paris can match that alias. This still requires a reviewed source-data decision.
+
+
+## Conversational travel buddy
+
+`POST /agent/chat` powers **Build itinerary**. It accepts the feedback request
+fields plus `message` and an optional user/assistant `history`; omit `bounds`.
+It returns assistant text and grounded day/period place cards. Favorites are
+required in revisions, dislikes are excluded, and selected places are signed so
+browsing can reuse the plan. See the [chat contract](../docs/BACKEND_RECOMMENDATIONS_AND_AGENT.md#conversational-planner).
+
+It uses the same provider variables above, with a separate generous timeout:
+
+```sh
+export AGENT_CHAT_TIMEOUT_S=180  # default; allowed range: >0 through 240
+```
+
+The Next.js chat proxy allows 250 seconds; hosting limits may be shorter.
+The existing `/agent/feedback` API and its timeout are unchanged. A chat plan with
+no votes still calls the LLM. Geographic grouping and descriptions are generated
+suggestions; opening hours, availability and travel times are not live-verified.
+
+A local smoke run on 2026-12-03 against Gemma and `lgbm_hybrid_longtail_v2`
+produced a six-stop/two-day plan in 39.82 seconds and a revision in 31.11 seconds.
+The revision retained the liked stop, excluded the disliked one, added two new
+places, and both signed plans reproduced their results through `/recommendations`.
+These are two smoke requests, not a quality benchmark.

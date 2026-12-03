@@ -4,9 +4,21 @@ services:
     runtime: python
     plan: free
     rootDir: backend
-    buildCommand: pip install -r requirements.txt && cd .. && python -m backend.install_place_catalog && python -m backend.install_model_bundle
+    buildCommand: pip install -r requirements.txt && cd .. && python -m backend.install_model_bundle --required && python -m backend.install_place_catalog
     startCommand: uvicorn --app-dir .. backend.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /ready
     envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.13
+      - key: TRIPWORLD_MODEL_BUNDLE_URL
+        sync: false
+      - key: TRIPWORLD_MODEL_BUNDLE_SHA256
+        sync: false
+      - key: OMP_NUM_THREADS
+        value: "1"
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
+      - key: MKL_NUM_THREADS
+        value: "1"
       - key: ITINERARY_SIGNING_KEY
         generateValue: true

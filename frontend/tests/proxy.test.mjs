@@ -9,7 +9,8 @@ test("browsing allows cold start while generation retains its provider budget", 
   t.mock.method(globalThis, "fetch", async () => Response.json({ results: [] }));
   await forwardToBackend(new Request("https://app.example/api/recommendations", { method: "POST", body: "{}" }), "/recommendations");
   await forwardToBackend(new Request("https://app.example/api/agent/feedback", { method: "POST", body: "{}" }), "/agent/feedback");
-  assert.deepEqual(budgets, [45000, 10000]);
+  await forwardToBackend(new Request("https://app.example/api/agent/chat", { method: "POST", body: "{}" }), "/agent/chat");
+  assert.deepEqual(budgets, [45000, 10000, 250000]);
 });
 
 test("a backend timeout remains retryable with an actionable error", async (t) => {

@@ -1,5 +1,5 @@
 // Live local integration checks. Ranking/catalog responses are never mocked.
-// No Gemini provider is needed: the generated itinerary has no votes to interpret.
+// Conversational planning requires the configured LLM, including no-vote plans.
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -31,13 +31,13 @@ function pass(label) {
       };
       const requests = [];
       page.on('request', request => {
-        if (/\/api\/(recommendations|agent\/feedback)$/.test(request.url()))
+        if (/\/api\/(recommendations|agent\/chat)$/.test(request.url()))
           requests.push({ url: request.url(), data: request.postDataJSON() });
       });
       const endpoint = name => response => response.url().endsWith('/api/' + name);
       const build = () => page.getByRole('button', { name: 'Build itinerary', exact: true });
       const edit = () => page.getByRole('button', { name: 'Edit trip', exact: true }).click();
-      async function close() { await page.getByRole('button', { name: 'Close', exact: true }).click(); }
+      async function close() { await page.getByRole('button', { name: 'Close itinerary', exact: true }).click(); }
       async function open() { await build().click(); await page.getByRole('dialog').waitFor(); }
       async function find() {
         const pending = page.waitForResponse(endpoint('recommendations'));
@@ -51,6 +51,7 @@ function pass(label) {
         return body;
       }
       await page.goto(URL);
+      await page.getByRole("button", { name: "Try a sample trip", exact: true }).click();
       await page.getByRole('button', { name: 'Change home region: London', exact: true }).waitFor();
       assert.equal(await page.getByRole('combobox', { name: 'Travel month', exact: true }).innerText(), 'June');
       await find();
@@ -58,18 +59,17 @@ function pass(label) {
       assert.equal(requests.at(-1).data.home_region_id, 'Q84');
       await checkpoint(mode + ': selected month/home reach real inference');
 
+      const pendingGeneration = page.waitForResponse(endpoint('agent/chat'), { timeout: 240000 });
       await open();
-      const pendingGeneration = page.waitForResponse(endpoint('agent/feedback'));
-      await page.getByRole('button', { name: 'Generate itinerary', exact: true }).click();
       const generated = await pendingGeneration;
       assert.equal(generated.status(), 200, await generated.text());
       const acceptedToken = (await generated.json()).accepted_context;
       const session = requests.at(-1).data.session_id;
       await close(); await open();
-      await page.getByRole('button', { name: 'Update itinerary', exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Update plan', exact: true }).waitFor();
       await close();
       if (!mobile) {
-        const generations = requests.filter(r => r.url.endsWith('/api/agent/feedback')).length;
+        const generations = requests.filter(r => r.url.endsWith('/api/agent/chat')).length;
         const refresh = page.waitForResponse(endpoint('recommendations'));
         await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
         const refreshed = await refresh;
@@ -79,7 +79,7 @@ function pass(label) {
         assert.equal(browsing.accepted_context, acceptedToken);
         assert.equal(browsing.dest_month, 6);
         assert.equal(browsing.home_region_id, 'Q84');
-        assert.equal(requests.filter(r => r.url.endsWith('/api/agent/feedback')).length, generations);
+        assert.equal(requests.filter(r => r.url.endsWith('/api/agent/chat')).length, generations);
         await checkpoint(mode + ': map browsing reuses context and inputs without generation');
       }
       await edit();
@@ -93,7 +93,7 @@ function pass(label) {
         .evaluate(element => document.activeElement === element), true);
       await page.getByRole('button', { name: 'Back to results', exact: true }).click();
       await open();
-      await page.getByRole('button', { name: 'Update itinerary', exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Update plan', exact: true }).waitFor();
       await close();
       await checkpoint(mode + ': unchanged editor and reopened dialog preserve generated session');
 
@@ -143,7 +143,7 @@ function pass(label) {
       const video = await page.video().path();
       await context.close();
       fs.writeFileSync(path.join(OUT, mode + '.json'), JSON.stringify({ video, expected_model: EXPECTED,
-        numerical_responses_mocked: false, gemini_calls: 0, viewport }, null, 2));
+        numerical_responses_mocked: false, planner_calls: 1, viewport }, null, 2));
     }
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exit(1); });

@@ -61,3 +61,23 @@ export interface FeedbackResponse extends RecommendationResponse {
   removed_place_ids: string[];
   update_summary: string;
 }
+
+export interface ChatRequest extends FeedbackRequest {
+  message: string;
+  history: { role: "user" | "assistant"; content: string }[];
+}
+export interface PlanStop extends Recommendation {
+  day: number;
+  period: "Morning" | "Afternoon" | "Evening";
+  description: string;
+}
+export interface ChatResponse extends FeedbackResponse {
+  title: string;
+  message: string;
+  stops: PlanStop[];
+}
+export interface ChatTurn {
+  message: string;
+  feedback: { place_id: string; vote: Vote }[];
+  response: ChatResponse;
+}

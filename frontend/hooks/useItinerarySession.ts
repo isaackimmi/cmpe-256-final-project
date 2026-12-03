@@ -4,8 +4,8 @@ import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAgentFeedback } from "./useAgentFeedback";
 import { errorMessage } from "../lib/api";
-import { votesIdentity } from "../lib/itinerary";
-import type { Bounds, FeedbackRequest, FeedbackResponse, Recommendation, RecommendationRequest, Vote } from "../lib/types";
+import { INITIAL_ITINERARY_PROMPT, votesIdentity } from "../lib/itinerary";
+import type { Bounds, ChatRequest, ChatResponse, ChatTurn, FeedbackRequest, FeedbackResponse, Recommendation, RecommendationRequest, Vote } from "../lib/types";
 
 interface Session {
   id: string;
@@ -14,6 +14,7 @@ interface Session {
   acceptedVotes: Record<string, Vote>;
   names: Record<string, string>;
   accepted: FeedbackResponse | null;
+  turns: ChatTurn[];
 }
 
 export function sessionRequest(session: Session, bounds?: Bounds): RecommendationRequest {
@@ -29,6 +30,7 @@ export function useItinerarySession() {
   const [session, setSession] = useState<Session | null>(null);
   const current = useRef<Session | null>(null);
   const inFlight = useRef<string | null>(null);
+  const initialStarted = useRef<string | null>(null);
   const mutation = useAgentFeedback();
   const client = useQueryClient();
   function replace(next: Session | null) {
@@ -38,12 +40,14 @@ export function useItinerarySession() {
   function clear() {
     replace(null);
     inFlight.current = null;
+    initialStarted.current = null;
     mutation.reset();
   }
   function begin(trip: Session["trip"]) {
     inFlight.current = null;
+    initialStarted.current = null;
     mutation.reset();
-    replace({ id: crypto.randomUUID(), trip, votes: {}, acceptedVotes: {}, names: {}, accepted: null });
+    replace({ id: crypto.randomUUID(), trip, votes: {}, acceptedVotes: {}, names: {}, accepted: null, turns: [] });
   }
   function stage(id: string, value: Vote | "", name: string) {
     const active = current.current;
@@ -54,7 +58,7 @@ export function useItinerarySession() {
     replace({ ...active, votes, names: { ...active.names, [id]: name } });
     if (mutation.isError) mutation.reset();
   }
-  function submit(payload: FeedbackRequest) {
+  function submit(payload: FeedbackRequest | ChatRequest) {
     const active = current.current;
     if (!active || payload.session_id !== active.id || inFlight.current === active.id) return;
     inFlight.current = active.id;
@@ -69,6 +73,9 @@ export function useItinerarySession() {
         };
         client.setQueryData(["recommendations", request], data);
         replace({ ...latest, accepted: data,
+          turns: "message" in payload && "stops" in data
+            ? [...latest.turns, { message: payload.message, feedback: payload.feedback, response: data as ChatResponse }]
+            : latest.turns,
           acceptedVotes: Object.fromEntries(payload.feedback.map(v => [v.place_id, v.vote])) });
       },
       onSettled() {
@@ -83,9 +90,27 @@ export function useItinerarySession() {
       current_place_ids: results.map(p => p.id),
       feedback: Object.entries(active.votes).map(([place_id, vote]) => ({ place_id, vote })) });
   }
+  function chat(message: string, results: Recommendation[]) {
+    const active = current.current;
+    if (!active) return;
+    const history = active.turns.slice(-6).flatMap(turn => [
+      { role: "user" as const, content: turn.message },
+      { role: "assistant" as const, content: `${turn.response.title}: ${turn.response.message}\n${turn.response.stops.map(s => `Day ${s.day} ${s.period}: ${s.name} (${s.id})`).join("; ")}`.slice(0, 2000) },
+    ]);
+    submit({ ...sessionRequest(active), session_id: active.id, message, history,
+      current_place_ids: results.map(p => p.id),
+      feedback: Object.entries(active.votes).map(([place_id, vote]) => ({ place_id, vote })) });
+  }
+  function startPlan(results: Recommendation[]) {
+    const active = current.current;
+    if (!active || active.turns.length || initialStarted.current === active.id) return false;
+    initialStarted.current = active.id;
+    chat(INITIAL_ITINERARY_PROMPT, results);
+    return true;
+  }
   const belongs = mutation.variables?.session_id === session?.id;
   return {
-    session, begin, clear, stage, generate,
+    session, begin, clear, stage, generate, chat, startPlan,
     dirty: !!session && votesIdentity(session.votes) !== votesIdentity(session.acceptedVotes),
     busy: belongs && mutation.isPending,
     error: belongs && mutation.isError ? errorMessage(mutation.error, "feedback") : null,

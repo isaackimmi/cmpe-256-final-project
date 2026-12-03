@@ -88,9 +88,12 @@ Recommendations return up to ten places and the active scoring source's
 503. For viewport searches, add a `bounds` object with numeric `west`, `south`,
 `east`, and `north` fields. Bounds narrow the selected destination.
 
-`POST /agent/feedback` handles explicit Generate/Update itinerary actions.
-Browsing reuses accepted feedback without calling Gemini; see the
-[feedback contract](docs/BACKEND_RECOMMENDATIONS_AND_AGENT.md).
+**Build itinerary** opens a conversational travel buddy and automatically prepares
+a first plan. Read about each place, then send a note and staged likes/dislikes
+to `POST /agent/chat` to refine up to seven days with grounded place
+cards, preserved favorites and marked additions. Browsing reuses the signed plan
+without another LLM call. The vote-only `POST /agent/feedback` API remains available;
+see the [agent contract](docs/BACKEND_RECOMMENDATIONS_AND_AGENT.md#conversational-planner).
 
 ### Frontend file naming
 
@@ -106,3 +109,17 @@ and the required upstream provenance ZIP alongside it. Render's existing Git
 deployment includes the artifact; no export tools or raw-data downloads are
 needed at startup. See the [backend instructions](backend/README.md#destination-catalog)
 for response fields, runtime tests, and source-data limitations.
+
+
+### Continuous integration and deployment readiness
+
+GitHub Actions runs the Python contract suite (including agent and model-installer
+checks), frontend unit tests and production build, and deterministic browser
+checks for startup, errors and the chat/refinement flow. CI browser replies use
+explicit synthetic fixtures; they do not verify hosted model assets or LLM access.
+
+Render additionally needs `TRIPWORLD_MODEL_BUNDLE_URL` and
+`TRIPWORLD_MODEL_BUNDLE_SHA256` for a compatible model release. Its build now fails
+early when they are absent. The downloaded place-search database is a separate
+artifact. See [model serving](backend/README.md#model-serving) for the remaining
+service configuration and readiness verification.

@@ -125,6 +125,7 @@ export default function Home() {
               recommendations={recommendations}
               itinerary={
                 <ItineraryDialog
+                  key={session.id}
                   destination={destination.name}
                   results={results}
                   votes={session.votes}
@@ -132,15 +133,21 @@ export default function Home() {
                   names={session.names}
                   generated={!!session.accepted}
                   dirty={itinerary.dirty}
-                  summary={session.accepted ? `${results.length} places in this view.` : undefined}
+                  turns={session.turns}
                   enabled={!!recommendations.data && !recommendations.isFetching}
                   open={dialogOpen}
-                  setOpen={setDialogOpen}
+                  setOpen={next => {
+                    setDialogOpen(next);
+                    if (next && itinerary.startPlan(results)) setBounds(undefined);
+                  }}
                   busy={itinerary.busy}
                   error={itinerary.error}
                   canGenerate={!session.accepted || itinerary.dirty || recommendations.isError}
                   change={itinerary.stage}
-                  generate={() => itinerary.generate(results, bounds)}
+                  send={message => {
+                    setBounds(undefined);
+                    itinerary.chat(message, results);
+                  }}
                   retry={itinerary.retry}
                 />
               }

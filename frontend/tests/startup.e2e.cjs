@@ -10,7 +10,7 @@ const input = p => p.getByRole('combobox', { name: 'Destination', exact: true })
 const submit = p => p.getByRole('button', { name: 'Find places', exact: true });
 
 (async () => {
-  const browser = await chromium.launch({ executablePath: process.env.QA_CHROMIUM || '/usr/bin/chromium', headless: true, args: ['--no-sandbox'] });
+  const browser = await chromium.launch({ ...(process.env.QA_CHROMIUM ? { executablePath: process.env.QA_CHROMIUM } : {}), headless: true, args: ['--no-sandbox'] });
   try {
     for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
       const context = await browser.newContext({ viewport });

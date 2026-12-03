@@ -1,7 +1,7 @@
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-from .recommendations import RecommendationRequest, RecommendationResponse
+from .recommendations import Recommendation, RecommendationRequest, RecommendationResponse
 
 
 class Vote(BaseModel):
@@ -21,3 +21,28 @@ class FeedbackResponse(RecommendationResponse):
     added_place_ids: list[str]
     removed_place_ids: list[str]
     update_summary: str
+
+
+class ChatMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=2000)
+
+
+class ChatRequest(FeedbackRequest):
+    message: str = Field(min_length=1, max_length=2000, pattern=r"\S")
+    history: list[ChatMessage] = Field(default_factory=list, max_length=12)
+    # Chat plans the destination as a whole; map viewports never limit its choices.
+    bounds: None = None
+
+
+class PlanStop(Recommendation):
+    day: int
+    period: Literal["Morning", "Afternoon", "Evening"]
+    description: str
+
+
+class ChatResponse(FeedbackResponse):
+    title: str
+    message: str
+    stops: list[PlanStop]

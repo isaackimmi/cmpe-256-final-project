@@ -78,3 +78,22 @@ def test_invalid_configuration_is_rejected_before_download(tmp_path):
         install("http://release.example/model", "0" * 64, tmp_path)
     with pytest.raises(ValueError, match="SHA-256"):
         install("https://release.example/model", "bad", tmp_path)
+
+
+def test_render_requires_model_configuration_but_local_search_can_start(monkeypatch, capsys):
+    from backend.install_model_bundle import main
+    monkeypatch.delenv("TRIPWORLD_MODEL_BUNDLE_URL", raising=False)
+    monkeypatch.delenv("TRIPWORLD_MODEL_BUNDLE_SHA256", raising=False)
+    main()
+    assert "No model download configured" in capsys.readouterr().out
+    with pytest.raises(ValueError, match="place-search database is a separate artifact"):
+        main(required=True)
+
+
+def test_required_install_uses_configured_release(monkeypatch):
+    from backend.install_model_bundle import main
+    monkeypatch.setenv("TRIPWORLD_MODEL_BUNDLE_URL", "https://release.example/model.tar.gz")
+    monkeypatch.setenv("TRIPWORLD_MODEL_BUNDLE_SHA256", "a" * 64)
+    with patch("backend.install_model_bundle.install") as installer:
+        main(required=True)
+    installer.assert_called_once_with("https://release.example/model.tar.gz", "a" * 64)
