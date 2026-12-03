@@ -1,5 +1,5 @@
 {
-  "_purpose": "Pinned download, checksums, counts, and source provenance for installing the read-only past-place autocomplete database. Used by backend.install_place_catalog; does not configure model ranking or Gemini.",
+  "_purpose": "Pinned download, checksums, counts, and source provenance for installing the read-only past-place autocomplete database. Used by backend.install_place_catalog; does not configure model ranking or Gemini. Installation builds version 2 search indexes after verifying the immutable source; no new release upload is needed.",
   "version": "places-2026-12-01-v1",
   "database": {
     "sha256": "b59f98a8e5ed3f14d192a9610e4d9c5197291a83c14c4de0cc87efa776fde5fa",
@@ -29,5 +29,6 @@
   "provenance": {
     "archive": "tripworld_provenance.zip",
     "notice": "TripWorld is for non-commercial research. Redistribute the unmodified upstream notices/provenance with the database."
-  }
+  },
+  "search_index_version": 2
 }

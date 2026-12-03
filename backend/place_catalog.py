@@ -12,6 +12,7 @@ import sqlite3
 from tempfile import TemporaryDirectory
 import unicodedata
 
+from .place_search_index import build_index, query
 from .models import Place
 from .schemas.search import SearchPage, SearchParams
 
@@ -47,14 +48,13 @@ def database_path() -> Path:
 
 def search(params: SearchParams) -> SearchPage[Place]:
     """Read one page from the generated catalog; never fall back to demo records."""
+    if params.offset >= 2**63:
+        return SearchPage(items=[], next_offset=None)
     try:
         with closing(sqlite3.connect(database_path().as_uri() + "?mode=ro", uri=True)) as con:
             con.row_factory = sqlite3.Row
-            rows = con.execute("""
-                SELECT id, name, region_id AS tripworld_region_id, locality, category, lng, lat
-                FROM places WHERE instr(search_name, ?) > 0
-                ORDER BY sort_name, id LIMIT ? OFFSET ?
-            """, (normalize(params.q), params.limit + 1, params.offset)).fetchall()
+            statement, arguments = query(normalize(params.q))
+            rows = con.execute(statement, (*arguments, params.limit + 1, params.offset)).fetchall()
         items = [Place(**dict(row)) for row in rows[:params.limit]]
     except (sqlite3.Error, ValueError) as error:
         logger.warning("Past-place catalog unavailable at %s: %s", database_path(), error)
@@ -111,6 +111,7 @@ def build(source: Path = DEFAULT_SOURCE, output: Path = DEFAULT_DATABASE) -> dic
             db.executemany("INSERT INTO metadata VALUES (?, ?)", [
                 (key, json.dumps(value)) for key, value in metadata.items()
             ])
+            build_index(db)
             db.commit()
         temporary.replace(output)
     return metadata

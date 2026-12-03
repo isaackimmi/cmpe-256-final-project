@@ -118,3 +118,10 @@ def test_request_limits_are_validated(catalog):
     with TestClient(app) as client:
         for params in [{'limit':0},{'limit':101},{'offset':-1},{'q':'a'*201}]:
             assert client.get('/places/search',params=params).status_code==422
+
+
+def test_offset_beyond_sqlite_integer_range_is_an_empty_page(catalog):
+    with TestClient(app) as client:
+        response = client.get('/places/search', params={'offset': 2**63})
+    assert response.status_code == 200
+    assert response.json() == {'items': [], 'next_offset': None}
