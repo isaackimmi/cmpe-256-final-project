@@ -1,5 +1,10 @@
 # Verified local hybrid integration — PR #28
 
+> **Update:** the models behind this integration have been retrained for
+> personalized, long-tail recommendations. Results, choices, and reproduction are
+> in [LONGTAIL_V2.md](LONGTAIL_V2.md). The quality table below describes the
+> original PR #28 model.
+
 The app now runs the existing saved Two-Tower model, semantic place similarity,
 popularity retrieval, and a matching LightGBM ranker locally. Numerical responses
 in the desktop/mobile demos are real. Deployment is unchanged. This PR is stacked
