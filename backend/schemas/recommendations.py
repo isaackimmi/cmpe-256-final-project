@@ -1,3 +1,4 @@
+from typing import Annotated
 from pydantic import AliasChoices, BaseModel, Field, model_validator
 
 from ..models import Place
@@ -21,7 +22,7 @@ class RecommendationRequest(BaseModel):
         validation_alias=AliasChoices("tripworld_region_id", "destination_region_id"),
         description="Use the id returned by /destinations/search.",
     )
-    visited_place_ids: list[str] = Field(min_length=1)
+    visited_place_ids: list[Annotated[str, Field(min_length=1, max_length=256)]] = Field(min_length=1, max_length=500)
     bounds: Bounds | None = None
     session_id: str | None = Field(default=None, min_length=1, max_length=128)
     accepted_context: str | None = Field(default=None, min_length=1, max_length=65536)

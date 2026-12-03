@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import logging
 import os
 from pathlib import Path
+from statistics import quantiles
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request
@@ -12,11 +13,12 @@ from ml.ranking.online import OnlineRecommender, ScoredPool, UnsupportedDestinat
 from ml.serving_assets import ArtifactError
 
 from ..place_catalog import CatalogUnavailable, verify_source
+from ..install_model_bundle import ACTIVE
 from ..schemas.recommendations import RecommendationRequest, RecommendationResponse
 from .accepted_context import AcceptedContext, read_context, validate_pool
 
 logger = logging.getLogger(__name__)
-FEEDBACK_RANK_SHIFT = 3
+FEEDBACK_SCORE_FRACTION = 0.25
 
 
 @dataclass(frozen=True)
@@ -24,10 +26,19 @@ class RecommendationService:
     canonical_regions: frozenset[str]
     adapter: OnlineRecommender | None
 
+    def readiness(self) -> dict:
+        if self.adapter is None:
+            raise HTTPException(503, "Recommendation models are unavailable. Check the configured serving bundle.")
+        try:
+            return {"status": "ready", **self.adapter.readiness()}
+        except (ArtifactError, ValueError) as error:
+            logger.error("Recommendation readiness failed: %s", error)
+            raise HTTPException(503, "Recommendation model inference is unavailable.") from None
+
     @classmethod
     def from_environment(cls, canonical_regions: frozenset[str]) -> "RecommendationService":
-        run_dir = os.getenv("TRIPWORLD_RANKER_RUN_DIR")
-        gold_dir = os.getenv("TRIPWORLD_GOLD_DIR")
+        run_dir = os.getenv("TRIPWORLD_RANKER_RUN_DIR") or (str(ACTIVE / "run") if ACTIVE.is_dir() else None)
+        gold_dir = os.getenv("TRIPWORLD_GOLD_DIR") or (str(ACTIVE / "gold") if ACTIVE.is_dir() else None)
         hybrid_manifest = os.getenv("TRIPWORLD_HYBRID_MANIFEST")
         if not run_dir or not gold_dir:
             logger.warning("Recommendation models require TRIPWORLD_RANKER_RUN_DIR and TRIPWORLD_GOLD_DIR.")
@@ -42,6 +53,7 @@ class RecommendationService:
                 required = ", ".join(adapter.required_warm_request_fields)
                 raise ArtifactError(f"The model requires fields the planner does not collect: {required}.")
             verify_source(Path(gold_dir) / "pois_clean.parquet")
+            adapter.readiness()
         except (ArtifactError, CatalogUnavailable) as error:
             logger.error("Recommendation models unavailable: %s", error)
             return cls(canonical_regions, None)
@@ -85,15 +97,28 @@ RecommendationServiceDep = Annotated[RecommendationService, Depends(get_recommen
 
 
 def rank_candidates(pool: ScoredPool, context: AcceptedContext) -> list[str]:
-    """Rerank the base order in rank units using verified session adjustments."""
+    """Apply bounded feedback in the active model's score scale, then anchor likes.
+
+    Use the interquartile spread (or range for a degenerate spread) instead of
+    fixture offsets. Cold-history pools use their retrieval scores.
+    Equal-score pools use feedback only to break otherwise identical scores.
+    """
     base_positions = {item.place["id"]: i for i, item in enumerate(pool.candidates)}
+    scores = {item.place["id"]: (item.raw_model_score if item.raw_model_score is not None else item.stage1_score)
+              for item in pool.candidates}
+    values = list(scores.values())
+    if not values:
+        return []
+    low, _, high = quantiles(values, n=4, method="inclusive") if len(values) > 1 else (values[0],) * 3
+    spread = high - low or max(values) - min(values) or 1.0
+    baseline = min(values)
     priorities = {}
     for item in pool.candidates:
         poi_id = item.place["id"]
         if context.votes.get(poi_id) == "dislike":
             continue
         weight = context.weights.get(item.place["category"] or "Other", 0)
-        priorities[poi_id] = -base_positions[poi_id] + FEEDBACK_RANK_SHIFT * weight
+        priorities[poi_id] = (scores[poi_id] - baseline) / spread + FEEDBACK_SCORE_FRACTION * weight
 
     anchors = context.liked_positions
     ordered = sorted(priorities.keys() - anchors.keys(), key=lambda i: (-priorities[i], base_positions[i]))

@@ -288,7 +288,9 @@ def test_real_popularity_and_lightgbm_pipeline():
     destination = {"tripworld_region_id": "Q60"}
     parks = recommender.score({**destination, "visited_place_ids": PARK_POIS})
     culture = recommender.score({**destination, "visited_place_ids": CULTURE_POIS})
-    assert parks.model_version == culture.model_version == "lgbm_planner_popularity_diagnostic_v1"
+    import os
+    assert parks.model_version == culture.model_version == os.getenv(
+        "TRIPWORLD_TEST_MODEL_VERSION", "lgbm_planner_popularity_diagnostic_v1")
     assert set(ids(parks)) == set(ids(culture)) and len(parks.candidates) == 100
     assert ids(parks)[:10] != ids(culture)[:10]
     assert all(np.isfinite(item.raw_model_score) for item in (*parks.candidates, *culture.candidates))

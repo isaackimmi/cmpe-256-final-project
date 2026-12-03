@@ -47,17 +47,52 @@ metadata. [Release/build details](artifacts/PLACES.md)
 
 ## Model serving
 
+The Render build and local launcher can install a versioned model archive before
+startup. Set **both** `TRIPWORLD_MODEL_BUNDLE_URL` (an HTTPS download URL) and
+`TRIPWORLD_MODEL_BUNDLE_SHA256` (the independently verified archive checksum).
+These are deployment settings, not Gemini credentials. The archive is downloaded,
+verified, safely staged, and selected atomically under `data/model-serving/current`.
+A matching cached release works offline. An invalid archive preserves the prior
+release. Downloads do not train or silently replace a model with sample scores.
+
+Package an existing, trusted run using its matching feature snapshot:
+
+```sh
+python -m backend.package_model_bundle --run-dir /path/to/run \
+  --gold-dir /path/to/gold --output /path/to/model-bundle.tar.gz
+```
+
+The archive includes `run/manifest.json`, `run/ranker.joblib`,
+`gold/pois_clean.parquet`, and one `gold/feat_poi_stats_foldN.parquet`. Upload it
+to a versioned release, then configure its URL and the printed SHA-256 in Render.
+An approved production artifact is still required; local diagnostic artifacts do
+not establish prediction-time model quality.
+
 Set `TRIPWORLD_RANKER_RUN_DIR` to the directory containing the trusted
 `manifest.json` and `ranker.joblib`. Set `TRIPWORLD_GOLD_DIR` to that run's
 matching `pois_clean.parquet` and `feat_poi_stats_foldN.parquet` directory.
 Install `requirements.txt` on Python 3.12. The published past-place database
 or a matching custom one is also required.
 
+Those two directory overrides are unnecessary when using the automatic bundle
+installer; the backend discovers the installed `current/run` and `current/gold`.
+
 FastAPI loads the validated adapter once per worker. With absent, incompatible,
 or unsupported assets, recommendation and feedback requests return 503.
 `/health` checks HTTP liveness. The configured popularity and LightGBM diagnostic
 passed local serving tests. The production artifact and deployment checks are
 recorded in the integration report. [Backend integration report](../ml/ranking/integration/11_BACKEND_INTEGRATION_REPORT.md)
+
+`GET /ready` exercises real trained-model inference and returns its version,
+retrieval version, and destination coverage. Missing assets or inference errors
+return 503. The Render Blueprint uses `/ready` so a search-only process cannot
+be mistaken for a working recommender deployment. Next.js exposes `/api/ready`.
+Provision and verify the bundle **before deploying this PR**.
+
+The earlier audit measured a 1.3 GiB startup peak, exceeding Render's free 512 MiB
+plan. The loader now retains compact Arrow strings and avoids a duplicate POI-ID
+set; capacity must still be checked with the selected release. No paid plan is
+selected automatically by this PR. Use one worker to avoid duplicating the model.
 
 ## Itinerary feedback
 

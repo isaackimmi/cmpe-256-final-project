@@ -16,6 +16,10 @@ class FakeAdapter:
     def __init__(self, items=places):
         self.items = items
 
+    def readiness(self):
+        return {"model_version": "test-ranker-v1", "retrieval_version": "test-retrieval-v1",
+                "supported_destinations": len({p.tripworld_region_id for p in self.items})}
+
     def score(self, request):
         region = request["tripworld_region_id"]
         visited = set(request["visited_place_ids"])

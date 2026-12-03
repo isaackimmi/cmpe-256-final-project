@@ -1,3 +1,5 @@
+export const maxDuration = 60;
+
 export async function GET() {
   const backend = process.env.MODEL_API_URL;
   if (!backend) {
@@ -7,7 +9,7 @@ export async function GET() {
   try {
     const response = await fetch(new URL("/health", backend), {
       cache: "no-store",
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(45000),
     });
     if (response.ok) {
       return Response.json(await response.json());

@@ -68,6 +68,14 @@ The UI instead sends a destination region and selected past-place IDs. Connectin
 
 The current model has no feedback-training loop. Session category adjustments initially modify base candidate ordering; they do not retrain LightGBM. On the real adapter, calibrate feedback weights against the model score scale rather than adding arbitrary fixture offsets to raw model scores. Keep the original model contributions separate from session adjustments in explanations.
 
+The model integration uses a per-request score scale: each category weight in
+[-1, 1] contributes at most one quarter of the candidate scores' interquartile
+spread. A degenerate spread uses the score range; fully tied scores use feedback
+to break ties. Cold-history requests use retrieval scores. The model's original
+scores and explanations remain unchanged. Explicit dislikes are excluded and
+accepted likes retain their anchors before viewport filtering and the top-ten
+limit. Positive affine changes to score units preserve the adjusted ordering.
+
 Model packages, feature data, indexes, and system libraries must be included in the serving environment before enabling that adapter. Render currently installs only `backend/requirements.txt`; committing a joblib file alone does not make inference available. The stub/agent release must not load the heavy ML stack or require Gold exports.
 
 ## User flow and request mapping

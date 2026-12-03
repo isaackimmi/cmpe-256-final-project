@@ -1,5 +1,8 @@
 # TripWorld recommendation handoff
 
+> Historical audit: the measurements and temporary paths below describe the original diagnostic run. The PR review changes feedback calibration, readiness, release installation, proxy timeouts, and memory representation. Use [the current backend setup](../../../backend/README.md#model-serving) and [PR review](../../../docs/PR25_REVIEW.md) for the updated operational contract. These reports do not provision model assets on another machine.
+
+
 **Ready for a local diagnostic demo. Hold production release.** FastAPI loads the matching catalog and model once per worker, uses canonical POI IDs, serves up to 100 eligible candidates to Stage 2 and returns up to ten after feedback and bounds. The existing Next.js workflow keeps votes local until Generate or Update. Accepted weights are signed and reused for browsing. [Implementation](11_BACKEND_INTEGRATION_REPORT.md) · [Final validation](13_FINAL_VALIDATION_REPORT.md)
 
 The reviewed tree is `model_integration` at base `e137ff7621da3f8008305b20b7b497a4dd1cc907` with local integration edits. Use the exact artifact paths, startup commands and real-ID smoke request in the deployment guide. A commit-only checkout lacks the working implementation. [How to run](15_DEPLOYMENT_GUIDE.md)

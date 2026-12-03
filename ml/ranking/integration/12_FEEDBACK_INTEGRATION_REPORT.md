@@ -1,5 +1,8 @@
 # Feedback integration
 
+> Historical audit: the measurements and temporary paths below describe the original diagnostic run. The PR review changes feedback calibration, readiness, release installation, proxy timeouts, and memory representation. Use [the current backend setup](../../../backend/README.md#model-serving) and [PR review](../../../docs/PR25_REVIEW.md) for the updated operational contract. These reports do not provision model assets on another machine.
+
+
 Generate and Update itinerary use the same real candidate pool as recommendation browsing. The backend keeps the model's raw score and base explanation for each candidate, applies authenticated feedback to the full order, and then selects results for the viewport. Pending votes remain in the browser until a generation request succeeds. [Shared recommendation service](../../../backend/services/recommendations.py) · [Teammate interaction contract](../../../docs/BACKEND_RECOMMENDATIONS_AND_AGENT.md)
 
 ## Order and score scale

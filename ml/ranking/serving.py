@@ -154,10 +154,16 @@ class RecommendationRanker:
     def __init__(self, catalog: pd.DataFrame, poi_stats: pd.DataFrame | None = None, artifact: dict | None = None):
         _validate_poi_table(catalog, CATALOG_COLUMNS, "POI catalog")
         self._catalog = catalog.set_index("poi_id")
+        # Pandas Arrow string indexes repeatedly convert the full catalog when
+        # looked up with request-local Python IDs. Cache a native hash index once;
+        # keep names, regions, and other columns compact and Arrow-backed.
+        self._catalog.index = pd.Index(self._catalog.index.to_numpy(dtype=object), dtype=object, name="poi_id")
         for name in ("lat", "lon", "google_num_reviews"):
             if name in self._catalog:
                 self._catalog[name] = _number(self._catalog[name])
         self._stats = poi_stats.set_index("poi_id") if poi_stats is not None else pd.DataFrame()
+        if poi_stats is not None:
+            self._stats.index = pd.Index(self._stats.index.to_numpy(dtype=object), dtype=object, name="poi_id")
         self._artifact = artifact
         self.model_status = "loaded" if artifact else "no model configured"
         eligible = self._catalog[self._catalog["is_recommendable"].eq(True)]

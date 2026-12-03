@@ -12,6 +12,11 @@ npm run dev
 
 Open [localhost:3000](http://localhost:3000). Set `MODEL_API_URL` in `.env.local` to the origin of the FastAPI instance to use. The example points to port 8000 on your machine.
 
+On Vercel, use the `frontend` root directory and set server-only `MODEL_API_URL`
+to the Render origin. `/api/ready` verifies trained-model availability; `/api/health`
+checks HTTP liveness only. Browsing/catalog proxies allow 45 seconds for a Render
+cold start. Explicit feedback keeps its 10-second budget and manual retry behavior.
+
 ## Itinerary preferences
 
 Build itinerary opens the dialog. Like, Dislike and Undo are local edits; use

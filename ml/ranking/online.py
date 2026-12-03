@@ -93,6 +93,16 @@ def _read_ranker_bundle(run_dir: Path) -> dict:
 class OnlineRecommender:
     """Load once per process, then call score or recommend for individual requests."""
 
+    def readiness(self) -> dict:
+        # Exercise the actual prediction path, not just the presence of a pickle.
+        # No provider call or mutable user session is involved.
+        pool = self.score(self._readiness_request)
+        if not pool.candidates or pool.model_version != self._artifact["model_version"]:
+            raise ArtifactError("The readiness probe did not exercise the trained ranker.")
+        return {"model_version": pool.model_version,
+                "retrieval_version": (self._hybrid or self._popularity).version,
+                "supported_destinations": len(self.supported_destinations)}
+
     @classmethod
     def from_bundle(
         cls, run_dir: Path, gold_dir: Path, canonical_destinations: Collection[str], *,
@@ -143,7 +153,6 @@ class OnlineRecommender:
             raise ArtifactError("Supply the canonical destination IDs from the destination catalog.")
         self._canonical = frozenset(canonical_destinations)
         self._home_regions = self._canonical | frozenset(catalog["region_id"].dropna())
-        self._poi_ids = frozenset(catalog["poi_id"])
         self._ranker = RecommendationRanker(catalog, stats, artifact)
         self._artifact = artifact
         self._features = tuple(artifact["features"])
@@ -153,6 +162,13 @@ class OnlineRecommender:
         if not self.supported_destinations or (hybrid and hybrid.destinations - self._canonical):
             raise ArtifactError("The serving bundle's destination coverage is incompatible with the canonical catalog.")
         self._model_lock = Lock()
+        destination = sorted(self.supported_destinations)[0]
+        history = self._ranker._catalog
+        usable = (history["region_id"].ne(destination) & history["is_recommendable"].eq(True)
+                  & ~history["is_noise"].eq(True)
+                  & history["venue_schema"].notna())
+        ids = history.index[usable.fillna(False)][:1].tolist()
+        self._readiness_request = {"tripworld_region_id": destination, "visited_place_ids": ids}
 
     @property
     def required_warm_request_fields(self) -> tuple[str, ...]:
@@ -174,7 +190,7 @@ class OnlineRecommender:
                 or not all(isinstance(poi_id, str) and poi_id.strip() for poi_id in ids)):
             raise ValueError("visited_place_ids must be a collection of nonblank POI IDs.")
         visited = frozenset(ids)
-        if visited - self._poi_ids:
+        if (self._ranker._catalog.index.get_indexer(list(visited)) < 0).any():
             raise ValueError("Unknown past place.")
         if destination not in self.supported_destinations:
             raise UnsupportedDestination(f"The serving bundle does not cover destination {destination}.")

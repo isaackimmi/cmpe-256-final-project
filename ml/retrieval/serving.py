@@ -43,7 +43,9 @@ def _read_poi_table(path: Path, required: dict[str, str], optional: dict[str, st
         for name, kind in selected.items():
             if not predicates[kind](schema.field(name).type):
                 raise ArtifactError(f"{path} column {name} must be {kind}, got {schema.field(name).type}.")
-        table = pd.read_parquet(path, columns=list(selected))
+        # Preserve compact Arrow strings instead of materializing hundreds of
+        # thousands of Python string objects during every worker's startup.
+        table = pd.read_parquet(path, columns=list(selected), dtype_backend="pyarrow")
     except ArtifactError:
         raise
     except (OSError, ValueError) as error:

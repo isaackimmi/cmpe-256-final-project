@@ -49,10 +49,10 @@ elsewhere. This preview supports pins, panning and zoom without a tile service. 
 
 ## Deploy
 
-1. In Render, create a **Blueprint** from this repository. The root `render.yaml` configures the Python web service, build command, start command, and health check. After deployment, open `/health` on its Render URL.
+1. Provision the approved model bundle as described in the [backend setup](backend/README.md#model-serving), then create/sync a Render **Blueprint** from this repository. The root `render.yaml` installs the search and configured model bundles. `/ready` must return 200 with the trained model version before the deployment is ready; `/health` only confirms that HTTP is running. Check memory capacity before enabling model serving.
 2. In Vercel, import the same repository as a Next.js project. Set **Root Directory** to `frontend`, use Node.js 24, and keep the framework build defaults.
 3. Set the Vercel environment variable `MODEL_API_URL` to the Render service's HTTPS origin. Set `NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN` to a public Mapbox token restricted to your site origins. Set these variables before building the frontend.
-4. Open `/api/health` on the Vercel URL and verify the same JSON response. This checks the full path from the website to the backend.
+4. Open `/api/health` and `/api/ready` on the Vercel URL. Both should succeed; the latter must identify the expected trained model. Then test a real recommendation request through the UI.
 
 See the [Render Blueprint reference](https://render.com/docs/blueprint-spec) and [Vercel monorepo guide](https://vercel.com/docs/monorepos).
 

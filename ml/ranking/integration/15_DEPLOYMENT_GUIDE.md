@@ -1,5 +1,8 @@
 # Deployment and reproduction
 
+> Historical audit: the measurements and temporary paths below describe the original diagnostic run. The PR review changes feedback calibration, readiness, release installation, proxy timeouts, and memory representation. Use [the current backend setup](../../../backend/README.md#model-serving) and [PR review](../../../docs/PR25_REVIEW.md) for the updated operational contract. These reports do not provision model assets on another machine.
+
+
 This procedure runs the independently verified research diagnostic. Production release remains gated on model quality, point-in-time validation, memory capacity, and live feedback verification. [Final validation](13_FINAL_VALIDATION_REPORT.md) · [Team handoff](16_TEAM_HANDOFF.md)
 
 ## Source and environment
