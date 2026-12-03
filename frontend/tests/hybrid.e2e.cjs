@@ -63,6 +63,14 @@ function pass(label) {
       await close(); await open();
       await page.getByRole('button', { name: 'Update itinerary', exact: true }).waitFor();
       await close(); await edit();
+      await page.getByRole('button', { name: 'Change home region: London', exact: true }).click();
+      const homeInput = page.getByRole('combobox', { name: 'Home region', exact: true });
+      await homeInput.waitFor();
+      assert.equal(await homeInput.evaluate(element => document.activeElement === element), true);
+      await homeInput.fill('New York City');
+      await page.getByRole('button', { name: 'Cancel home change', exact: true }).click();
+      assert.equal(await page.getByRole('button', { name: 'Change home region: London', exact: true })
+        .evaluate(element => document.activeElement === element), true);
       await page.getByRole('button', { name: 'Back to results', exact: true }).click();
       await open();
       await page.getByRole('button', { name: 'Update itinerary', exact: true }).waitFor();

@@ -14,6 +14,19 @@ Prepare the same Gold snapshot used for model serving, including
 assignments, history, and locality/taste features. Do not mix independently
 cleaned POI IDs or reorder embeddings without their ID table.
 
+The existing [ML runbook](../ml/README.md) documents Gold preparation. With the
+pinned TripWorld raw files under `data/tripworld/`, its commands are:
+
+```sh
+python -m ml.data_pipeline
+python -m ml.features.build_locality_features --val-fold 0
+python -m ml.retrieval.baseline_popularity --val-fold 0 --top-k 100
+```
+
+Do this in an isolated checkout. Regenerating feature files invalidates old run
+hashes; keep an existing matched bundle intact. None of these commands retrains
+the saved Two-Tower checkpoint.
+
 Install the ML dependencies in a Python environment (CPU PyTorch is sufficient).
 From the repository root:
 

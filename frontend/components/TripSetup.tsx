@@ -52,6 +52,14 @@ export function TripSetup({
   const matches = places.data?.pages.flatMap((page) => page.items) ?? [];
 
   const restoreDestinationFocus = useRef(false);
+  const restoreHomeFocus = useRef(false);
+
+  function closeHomeEditor() {
+    restoreHomeFocus.current = true;
+    setHomeText("");
+    setHomeOpen(false);
+    setEditingHome(false);
+  }
 
   function closeDestinationEditor() {
     restoreDestinationFocus.current = true;
@@ -145,6 +153,12 @@ export function TripSetup({
           <div>
             <span className={plannerStyles.label}>Home region</span>
             <Button variant="ghost" className={cn(plannerStyles.field, "w-full whitespace-normal text-left font-normal")}
+              ref={(button) => {
+                if (button && restoreHomeFocus.current) {
+                  restoreHomeFocus.current = false;
+                  button.focus({ preventScroll: true });
+                }
+              }}
               aria-label={`Change home region: ${home.name}`} onClick={() => setEditingHome(true)}>
               <MapPin size={18} />
               <span className="min-w-0 flex-1 wrap-anywhere text-(--ink)">
@@ -157,13 +171,16 @@ export function TripSetup({
             </Button>
           </div>
         ) : (
-          <div>
+          <div className="relative">
             <SearchField<Destination> label="Home region" placeholder="Search your home city or region"
+              autoFocus={editingHome}
               expanded={homeOpen} onOpenChange={setHomeOpen} text={homeText} setText={setHomeText}
               items={homes.data?.pages.flatMap((page) => page.items) ?? []} query={homes}
               detail={(city) => [city.country, city.canonical_metro_label].filter(Boolean).join(" · ")}
-              onSelect={(item) => { setHome(item); setHomeOpen(false); setHomeText(""); setEditingHome(false); }} />
-            {home && <Button variant="ghost" onClick={() => { setEditingHome(false); setHomeOpen(false); }}>Cancel home change</Button>}
+              onSelect={(item) => { setHome(item); closeHomeEditor(); }} />
+            {home && <Button variant="ghost" aria-label="Cancel home change"
+              className="absolute -top-1 right-0 h-[26px] text-[13px] text-(--blue)"
+              onClick={closeHomeEditor}>Cancel</Button>}
           </div>
         )}
       </div>
