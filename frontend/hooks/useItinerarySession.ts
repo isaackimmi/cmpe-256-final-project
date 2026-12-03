@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAgentFeedback } from "./useAgentFeedback";
+import { errorMessage } from "../lib/api";
 import { votesIdentity } from "../lib/itinerary";
 import type { Bounds, FeedbackRequest, FeedbackResponse, Recommendation, RecommendationRequest, Vote } from "../lib/types";
 
@@ -87,7 +88,7 @@ export function useItinerarySession() {
     session, begin, clear, stage, generate,
     dirty: !!session && votesIdentity(session.votes) !== votesIdentity(session.acceptedVotes),
     busy: belongs && mutation.isPending,
-    error: belongs && mutation.isError ? mutation.error.message : null,
+    error: belongs && mutation.isError ? errorMessage(mutation.error, "feedback") : null,
     retry: () => { if (mutation.variables) submit(mutation.variables); },
   };
 }

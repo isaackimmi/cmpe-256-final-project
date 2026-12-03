@@ -1,4 +1,4 @@
-class HttpError extends Error {
+export class HttpError extends Error {
   readonly status: number;
 
   constructor(message: string, status: number) {
@@ -31,4 +31,22 @@ export async function fetchJson<T>(
     );
   }
   return response.json();
+}
+
+export type ErrorTask = "destinations" | "places" | "recommendations" | "feedback" | "sample";
+
+// Deliberately keep server details out of the UI (paths, configuration, provider errors).
+export function errorMessage(error: unknown, task: ErrorTask): string {
+  const subject = {
+    destinations: "search destinations", places: "search past places",
+    recommendations: "load recommendations", feedback: "update your itinerary",
+    sample: "load the sample trip",
+  }[task];
+  const status = error instanceof HttpError ? error.status : null;
+  if (status === 429) return "Too many requests. Please wait a moment before trying again.";
+  if (status === 409) return "We couldn’t use this trip’s saved feedback. Update it in Build itinerary, or start a fresh search.";
+  if (status === 400 || status === 422) return task === "places" || task === "destinations"
+    ? "We couldn’t use that search. Try a different search term."
+    : "We couldn’t use those trip details. Check your selections and try again.";
+  return `We couldn’t ${subject}. Please try again. Your selections are still here.`;
 }

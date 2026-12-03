@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { UseInfiniteQueryResult } from "@tanstack/react-query";
+import { errorMessage } from "../lib/api";
 import { SEARCH_TERM_MAX_LENGTH } from "../hooks/useSearch";
 import { plannerStyles } from "./plannerStyles";
 import { Skeleton } from "./ui/Skeleton";
@@ -133,7 +134,7 @@ export function SearchField<T extends Option>(props: Props<T>) {
                 </div>
               ) : query.isError && !query.isFetching ? (
                 <div className={plannerStyles.notice} role="status">
-                  Search failed.{" "}
+                  {errorMessage(query.error, props.label === "Destination" ? "destinations" : "places")}{" "}
                   <Button
                     variant="ghost"
                     onClick={() => {
