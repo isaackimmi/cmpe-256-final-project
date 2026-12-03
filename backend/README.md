@@ -123,7 +123,7 @@ export AGENT_LLM_API_KEY=...                           # optional bearer token
 
 The server must support `response_format` with `json_schema`. The prompt,
 validation and status codes (503 unavailable, 504 timeout, 502 invalid output)
-match Gemini's. Keep the timeout below the Next.js proxy's 10-second limit. A
+match Gemini's. For the vote-only endpoint, keep the timeout below its Next.js proxy's 10-second limit. A
 local model can be several seconds slower on the first request after it idles,
 so send one warm-up generation before a demo.
 
@@ -183,3 +183,29 @@ Source limitation: names and aliases reflect the pinned release, not all world
 cities. Maui is not a destination label/alias here. An upstream oddity remains:
 `Q187153` is labeled `14th arrondissement of Paris` but maps to Osaka (`Q35765`),
 so Paris can match that alias. This still requires a reviewed source-data decision.
+
+
+## Conversational travel buddy
+
+`POST /agent/chat` powers **Build itinerary**. It accepts the feedback request
+fields plus `message` and an optional user/assistant `history`; omit `bounds`.
+It returns assistant text and grounded day/period place cards. Favorites are
+required in revisions, dislikes are excluded, and selected places are signed so
+browsing can reuse the plan. See the [chat contract](../docs/BACKEND_RECOMMENDATIONS_AND_AGENT.md#conversational-planner).
+
+It uses the same provider variables above, with a separate generous timeout:
+
+```sh
+export AGENT_CHAT_TIMEOUT_S=180  # default; allowed range: >0 through 240
+```
+
+The Next.js chat proxy allows 250 seconds; hosting limits may be shorter.
+The existing `/agent/feedback` API and its timeout are unchanged. A chat plan with
+no votes still calls the LLM. Geographic grouping and descriptions are generated
+suggestions; opening hours, availability and travel times are not live-verified.
+
+A local smoke run on 2026-12-03 against Gemma and `lgbm_hybrid_longtail_v2`
+produced a six-stop/two-day plan in 39.82 seconds and a revision in 31.11 seconds.
+The revision retained the liked stop, excluded the disliked one, added two new
+places, and both signed plans reproduced their results through `/recommendations`.
+These are two smoke requests, not a quality benchmark.

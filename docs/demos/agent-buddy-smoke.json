@@ -1,0 +1,189 @@
+{
+  "date": "2026-12-03",
+  "model": "gemma-4-26b-a4b-it-mlx",
+  "model_version": "lgbm_hybrid_longtail_v2",
+  "first_latency_s": 39.82,
+  "revision_latency_s": 31.11,
+  "checks": {
+    "both_http_200": true,
+    "favorite_kept": true,
+    "dislike_excluded": true,
+    "new_additions": true,
+    "signed_browsing_reproduces_plan": true
+  },
+  "first": {
+    "title": "Two Relaxed Days in the Region",
+    "message": "Hello! I've put together a relaxed two-day itinerary for you. Since your options include locations in both Osaka and Kyoto (though listed under the same region ID), I have grouped them by city to avoid long travel times. Day 1 focuses on the historic charm of Kyoto, while Day 2 explores the vibrant atmosphere and parks of Osaka. Please note that I couldn't find a specific 'coffee shop' candidate, so I have left space in the morning for you to find a local favorite! The stops are quite spread out between the two cities, but grouping them this way keeps your days manageable.",
+    "stops": [
+      {
+        "id": "foursquare:4b5bda8ff964a520ee1929e3",
+        "name": "Kiyomizu-dera",
+        "tripworld_region_id": "Q35765",
+        "locality": "Osaka",
+        "category": "Buddhist Temple",
+        "lng": 135.785001,
+        "lat": 34.994844,
+        "rank": 1,
+        "explanation": "Review activity contributed to this recommendation.",
+        "day": 1,
+        "period": "Morning",
+        "description": "Kiyomizu-dera is a Buddhist Temple."
+      },
+      {
+        "id": "foursquare:4b5a5b3bf964a520a1bf28e3",
+        "name": "Yasaka Shrine",
+        "tripworld_region_id": "Q35765",
+        "locality": "Osaka",
+        "category": "Place Of Worship",
+        "lng": 135.7785594463348,
+        "lat": 35.00365372137186,
+        "rank": 2,
+        "explanation": "Review activity contributed to this recommendation.",
+        "day": 1,
+        "period": "Afternoon",
+        "description": "Yasaka Shrine is a Place Of Worship."
+      },
+      {
+        "id": "foursquare:4b639108f964a520db832ae3",
+        "name": "Togetsukyō Bridge",
+        "tripworld_region_id": "Q35765",
+        "locality": "Osaka",
+        "category": "Bridge",
+        "lng": 135.67775800824165,
+        "lat": 35.012836279281686,
+        "rank": 3,
+        "explanation": "This place is similar to places in your travel history.",
+        "day": 1,
+        "period": "Evening",
+        "description": "Togetsukyō Bridge is a Bridge."
+      },
+      {
+        "id": "foursquare:4b83807df964a5201e0831e3",
+        "name": "大阪城公園 (Osaka Castle Park)",
+        "tripworld_region_id": "Q35765",
+        "locality": "Osaka",
+        "category": "Park",
+        "lng": 135.52770853042603,
+        "lat": 34.68613992895995,
+        "rank": 4,
+        "explanation": "Your past visits include this type of place.",
+        "day": 2,
+        "period": "Morning",
+        "description": "大阪城公園 (Osaka Castle Park) is a Park."
+      },
+      {
+        "id": "foursquare:4b56c88af964a520211b28e3",
+        "name": "大阪城 (Osaka Castle)",
+        "tripworld_region_id": "Q35765",
+        "locality": "Osaka",
+        "category": "Landmarks Or Historical Buildings",
+        "lng": 135.52584171295163,
+        "lat": 34.68729120837865,
+        "rank": 5,
+        "explanation": "This place is similar to places in your travel history.",
+        "day": 2,
+        "period": "Afternoon",
+        "description": "大阪城 (Osaka Castle) is a Landmark Or Historical Building."
+      },
+      {
+        "id": "foursquare:4bdbe86ec79cc928a4c984e9",
+        "name": "Namba Parks",
+        "tripworld_region_id": "Q35765",
+        "locality": "Osaka",
+        "category": "Shopping Center",
+        "lng": 135.50185777578957,
+        "lat": 34.66167804370004,
+        "rank": 6,
+        "explanation": "Review activity contributed to this recommendation.",
+        "day": 2,
+        "period": "Evening",
+        "description": "Namba Parks is a Shopping Center."
+      }
+    ]
+  },
+  "revision": {
+    "title": "Two-Day Relaxed Itinerary",
+    "message": "Hello! I've updated your two-day plan. I kept your favorite, Kiyomizu-dera, and swapped out Yasaka Shrine for Fushimiinari Shrine to give you a different kind of beautiful experience. I also added the historic Nijō Castle to your second day to provide a great variety of landmarks. Since we are working with two distinct areas, I have grouped the Kyoto stops on Day 1 and the Osaka stops on Day 2 to keep things efficient. I couldn't find a specific coffee shop in the candidates, so feel free to grab a latte at a local cafe near your stops!",
+    "stops": [
+      {
+        "id": "foursquare:4b6e5cddf964a52034ba2ce3",
+        "name": "Fushimiinari Shrine",
+        "tripworld_region_id": "Q35765",
+        "locality": "Osaka",
+        "category": "Place Of Worship",
+        "lng": 135.77246554292563,
+        "lat": 34.96718975638321,
+        "rank": 1,
+        "explanation": "This place is similar to places in your travel history.",
+        "day": 1,
+        "period": "Morning",
+        "description": "A Place Of Worship known for its beautiful atmosphere and historical significance."
+      },
+      {
+        "id": "foursquare:4b5bda8ff964a520ee1929e3",
+        "name": "Kiyomizu-dera",
+        "tripworld_region_id": "Q35765",
+        "locality": "Osaka",
+        "category": "Buddhist Temple",
+        "lng": 135.785001,
+        "lat": 34.994844,
+        "rank": 2,
+        "explanation": "Review activity contributed to this recommendation.",
+        "day": 1,
+        "period": "Afternoon",
+        "description": "A historic Buddhist Temple that is one of your favorites."
+      },
+      {
+        "id": "foursquare:4b5bb135f964a5205a1029e3",
+        "name": "Nijō Castle",
+        "tripworld_region_id": "Q35765",
+        "locality": "Osaka",
+        "category": "Landmarks Or Historical Buildings",
+        "lng": 135.7484006881714,
+        "lat": 35.01392643018273,
+        "rank": 3,
+        "explanation": "Review activity contributed to this recommendation.",
+        "day": 2,
+        "period": "Morning",
+        "description": "A historic landmark featuring impressive architecture and gardens."
+      },
+      {
+        "id": "foursquare:4b56c88af964a520211b28e3",
+        "name": "大阪城 (Osaka Castle)",
+        "tripworld_region_id": "Q35765",
+        "locality": "Osaka",
+        "category": "Landmarks Or Historical Buildings",
+        "lng": 135.52584171295163,
+        "lat": 34.68729120837865,
+        "rank": 4,
+        "explanation": "This place is similar to places in your travel history.",
+        "day": 2,
+        "period": "Afternoon",
+        "description": "A historic landmark known as Osaka Castle."
+      },
+      {
+        "id": "foursquare:4b83807df964a5201e0831e3",
+        "name": "大阪城公園 (Osaka Castle Park)",
+        "tripworld_region_id": "Q35765",
+        "locality": "Osaka",
+        "category": "Park",
+        "lng": 135.52770853042603,
+        "lat": 34.68613992895995,
+        "rank": 5,
+        "explanation": "Your past visits include this type of place.",
+        "day": 2,
+        "period": "Afternoon",
+        "description": "A beautiful park surrounding the castle area."
+      }
+    ],
+    "added_place_ids": [
+      "foursquare:4b6e5cddf964a52034ba2ce3",
+      "foursquare:4b5bb135f964a5205a1029e3"
+    ],
+    "removed_place_ids": [
+      "foursquare:4b5a5b3bf964a520a1bf28e3",
+      "foursquare:4b639108f964a520db832ae3",
+      "foursquare:4bdbe86ec79cc928a4c984e9"
+    ]
+  }
+}

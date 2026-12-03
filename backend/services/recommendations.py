@@ -102,7 +102,11 @@ def rank_candidates(pool: ScoredPool, context: AcceptedContext) -> list[str]:
     fixture offsets. Cold-history pools use their retrieval scores.
     Equal-score pools use feedback only to break otherwise identical scores.
     """
+    if context.planned_place_ids:
+        return context.planned_place_ids
     base_positions = {item.place["id"]: i for i, item in enumerate(pool.candidates)}
+    if not context.votes and not context.weights:
+        return list(base_positions)
     scores = {item.place["id"]: (item.raw_model_score if item.raw_model_score is not None else item.stage1_score)
               for item in pool.candidates}
     values = list(scores.values())

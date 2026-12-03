@@ -16,11 +16,11 @@ export async function forwardToBackend(request: Request, path: string) {
       headers: { "Content-Type": "application/json" },
       body: request.method === "POST" ? await request.text() : undefined,
       cache: "no-store",
-      // Catalog/browse calls may wake a sleeping Render instance. Generation
-      // retains the existing budget; Gemini itself is limited to eight seconds.
+      // Chat allows local model cold starts and longer structured plans.
+      // Vote-only generation keeps its existing budget.
       signal: AbortSignal.any([
         request.signal,
-        AbortSignal.timeout(path === "/agent/feedback" ? 10000 : 45000),
+        AbortSignal.timeout(path === "/agent/chat" ? 250000 : path === "/agent/feedback" ? 10000 : 45000),
       ]),
     });
     return new Response(response.body, {

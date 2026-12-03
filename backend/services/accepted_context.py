@@ -33,6 +33,7 @@ class AcceptedContext(BaseModel):
     votes: dict[str, Literal["like", "dislike"]] = Field(max_length=100)
     weights: dict[str, Weight] = Field(max_length=100)
     liked_positions: dict[str, Position] = Field(max_length=100)
+    planned_place_ids: list[str] = Field(default_factory=list, max_length=10)
     expires_at: int
 
 
@@ -94,6 +95,10 @@ def validate_pool(context: AcceptedContext, pool: ScoredPool) -> None:
         raise HTTPException(409, INVALID_CONTEXT)
     by_id = {p.place["id"]: p.place for p in pool.candidates}
     if not context.votes.keys() <= by_id.keys():
+        raise HTTPException(409, INVALID_CONTEXT)
+    planned = context.planned_place_ids
+    if (len(planned) != len(set(planned)) or not set(planned) <= by_id.keys()
+            or any(context.votes.get(i) == "dislike" for i in planned)):
         raise HTTPException(409, INVALID_CONTEXT)
     categories = {by_id[i]["category"] or "Other" for i in context.votes}
     liked = {i for i, vote in context.votes.items() if vote == "like"}
