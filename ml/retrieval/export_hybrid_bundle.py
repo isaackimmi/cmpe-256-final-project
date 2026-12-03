@@ -24,7 +24,7 @@ import numpy as np
 
 
 def export(gold: Path, checkpoint_path: Path, output: Path, *, revision: str,
-           encoder: str, fold: int = 0, trips_per_fold: int | None = None):
+           encoder: str, canonical_destinations: set[str], fold: int = 0, trips_per_fold: int | None = None):
     """Generate candidates from saved weights and the same per-request history."""
     output.mkdir(parents=True, exist_ok=True)
     catalog_path, stats_path = gold / "pois_clean.parquet", gold / f"feat_poi_stats_fold{fold}.parquet"
@@ -36,7 +36,9 @@ def export(gold: Path, checkpoint_path: Path, output: Path, *, revision: str,
     ids = _load_embedding_ids(ids_path)
     vectors = np.load(embedding_path, mmap_mode="r", allow_pickle=False)
     _validate_embeddings(vectors, len(ids), checkpoint["config"]["sem_dim"])
-    regions = frozenset(catalog.loc[eligible_pois(catalog), "region_id"])
+    regions = frozenset(catalog.loc[eligible_pois(catalog), "region_id"]) & canonical_destinations
+    if not regions:
+        raise ValueError("The canonical destination catalog has no eligible model regions.")
     version = "hybrid-two-tower-rrf-local-v1"
     retriever = HybridRetriever(version, regions, catalog, stats, checkpoint, ids, vectors)
     ranker = RecommendationRanker(catalog, stats)
@@ -116,8 +118,12 @@ if __name__ == "__main__":
     parser.add_argument("--encoder-version", required=True)
     parser.add_argument("--val-fold", type=int, default=0)
     parser.add_argument("--trips-per-fold", type=int)
+    parser.add_argument("--destinations-db", type=Path)
     args = parser.parse_args()
     if args.trips_per_fold is not None and args.trips_per_fold < 1:
         parser.error("--trips-per-fold must be positive")
-    export(args.gold_dir, args.checkpoint, args.output, revision=args.dataset_revision,
+    from backend.destination_catalog import Catalog
+    with Catalog(args.destinations_db) as destinations:
+        canonical = set(destinations.region_ids())
+    export(args.gold_dir, args.checkpoint, args.output, canonical_destinations=canonical, revision=args.dataset_revision,
            encoder=args.encoder_version, fold=args.val_fold, trips_per_fold=args.trips_per_fold)

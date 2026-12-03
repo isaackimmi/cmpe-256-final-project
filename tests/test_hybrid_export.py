@@ -44,10 +44,12 @@ def test_export_preserves_checkpoint_and_replays_online_candidates(fixture_files
                           for i in range(5)])
     trips.to_parquet(gold / "trips_multicity.parquet", index=False)
     output = tmp_path / "hybrid"
-    export(gold, checkpoint, output, revision="test-data", encoder="test-encoder", trips_per_fold=1)
+    export(gold, checkpoint, output, revision="test-data", encoder="test-encoder", trips_per_fold=1,
+           canonical_destinations={"Q1"})
     assert sha256_file(checkpoint) == sha256_file(output / "original.pt") == original_hash
     manifest_path = output / "hybrid.manifest.json"
     manifest = json.loads(manifest_path.read_text())
+    assert manifest["destinations"] == ["Q1"]
     assert manifest["export"]["checkpoint_retrained"] is False
     candidates = pd.read_parquet(gold / "candidates_hybrid_top100_fold0.parquet")
     assert set(candidates.fold) == set(range(5))
