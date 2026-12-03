@@ -110,6 +110,23 @@ For dialog feedback, set `GEMINI_API_KEY` in the backend environment.
 `GEMINI_MODEL` defaults to `gemini-3.5-flash-lite`. Browsing requires no key.
 See the [feedback API contract and request diagrams](../docs/BACKEND_RECOMMENDATIONS_AND_AGENT.md).
 
+To use a local or other OpenAI-compatible model instead (for example LM Studio
+with `~/.lmstudio/bin/lms server start`), opt in with:
+
+```sh
+export AGENT_LLM_PROVIDER=openai_compatible
+export AGENT_LLM_BASE_URL=http://127.0.0.1:1234/v1   # serves /chat/completions
+export AGENT_LLM_MODEL=gemma-4-26b-a4b-it-mlx
+export AGENT_LLM_TIMEOUT_S=8                           # optional, default 8
+export AGENT_LLM_API_KEY=...                           # optional bearer token
+```
+
+The server must support `response_format` with `json_schema`. The prompt,
+validation and status codes (503 unavailable, 504 timeout, 502 invalid output)
+match Gemini's. Keep the timeout below the Next.js proxy's 10-second limit. A
+local model can be several seconds slower on the first request after it idles,
+so send one warm-up generation before a demo.
+
 Explicit Generate/Update also requires server-only `ITINERARY_SIGNING_KEY` (at
 least 32 bytes), shared across backend workers and stable across restarts. It
 signs a 24-hour accepted-preference context, allowing viewport browsing without

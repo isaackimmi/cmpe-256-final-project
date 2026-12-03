@@ -18,26 +18,70 @@ class Adjustment(BaseModel):
     weight: float = Field(ge=-1, le=1, allow_inf_nan=False)
 
 
-async def interpret(votes: list[dict]) -> dict[str, float]:
+class Adjustments(BaseModel):
+    adjustments: list[Adjustment]
+
+
+PROMPT = ("Summarize the votes as one weight per observed category, from -1 (dislike) "
+          "to 1 (like). Balance conflicting votes. Use only these categories.\n")
+
+
+def gemini_request(prompt: str):
     key = os.getenv("GEMINI_API_KEY")
     if not key:
         raise HTTPException(503, "Gemini feedback is not configured.")
     model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     schema = {"type": "ARRAY", "items": {"type": "OBJECT", "required": ["category", "weight"],
               "properties": {"category": {"type": "STRING"}, "weight": {"type": "NUMBER"}}}}
-    prompt = ("Summarize the votes as one weight per observed category, from -1 (dislike) "
-              "to 1 (like). Balance conflicting votes. Use only these categories.\n" + json.dumps(votes))
+    request = dict(
+        url=f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+        headers={"x-goog-api-key": key},
+        json={"contents": [{"parts": [{"text": prompt}]}],
+              "generationConfig": {"responseMimeType": "application/json", "responseSchema": schema}},
+    )
+
+    def parse(data):
+        return TypeAdapter(list[Adjustment]).validate_json(data["candidates"][0]["content"]["parts"][-1]["text"])
+    return "Gemini", 8, request, parse
+
+
+def openai_compatible_request(prompt: str):
+    """Any /v1/chat/completions server with json_schema output, e.g. LM Studio or Ollama."""
+    base, model = os.getenv("AGENT_LLM_BASE_URL"), os.getenv("AGENT_LLM_MODEL")
+    if not base or not model:
+        raise HTTPException(503, "Feedback LLM is not configured.")
+    timeout = float(os.getenv("AGENT_LLM_TIMEOUT_S", "8"))
+    key = os.getenv("AGENT_LLM_API_KEY")
+    item = {"type": "object", "required": ["category", "weight"], "additionalProperties": False,
+            "properties": {"category": {"type": "string"}, "weight": {"type": "number"}}}
+    schema = {"type": "object", "required": ["adjustments"], "additionalProperties": False,
+              "properties": {"adjustments": {"type": "array", "items": item}}}
+    request = dict(
+        url=f"{base.rstrip('/')}/chat/completions", timeout=timeout,
+        headers={"Authorization": f"Bearer {key}"} if key else {},
+        json={"model": model, "temperature": 0, "messages": [{"role": "user", "content": prompt}],
+              "response_format": {"type": "json_schema",
+                                  "json_schema": {"name": "adjustments", "strict": True, "schema": schema}}},
+    )
+
+    def parse(data):
+        return Adjustments.model_validate_json(data["choices"][0]["message"]["content"]).adjustments
+    return model, timeout, request, parse
+
+
+PROVIDERS = {"gemini": gemini_request, "openai_compatible": openai_compatible_request}
+
+
+async def interpret(votes: list[dict]) -> dict[str, float]:
+    provider = os.getenv("AGENT_LLM_PROVIDER", "gemini")
+    if provider not in PROVIDERS:
+        raise HTTPException(503, f"Unknown feedback provider {provider!r}.")
+    name, timeout, request, parse = PROVIDERS[provider](PROMPT + json.dumps(votes))
     try:
-        async with asyncio.timeout(8), httpx.AsyncClient() as client:
-            response = await client.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                headers={"x-goog-api-key": key},
-                json={"contents": [{"parts": [{"text": prompt}]}],
-                      "generationConfig": {"responseMimeType": "application/json", "responseSchema": schema}},
-            )
+        async with asyncio.timeout(timeout), httpx.AsyncClient() as client:
+            response = await client.post(**request)
             response.raise_for_status()
-            parts = response.json()["candidates"][0]["content"]["parts"]
-            items = TypeAdapter(list[Adjustment]).validate_json(parts[-1]["text"])
+            items = parse(response.json())
             weights = {item.category: item.weight for item in items}
             if len(weights) != len(items) or set(weights) != {vote["category"] for vote in votes}:
                 raise ValueError("Unexpected categories")
@@ -45,9 +89,9 @@ async def interpret(votes: list[dict]) -> dict[str, float]:
     except (TimeoutError, httpx.TimeoutException):
         raise HTTPException(504, "Feedback timed out. Please retry.") from None
     except httpx.HTTPError:
-        raise HTTPException(503, "Gemini is unavailable. Please retry.") from None
+        raise HTTPException(503, f"{name} is unavailable. Please retry.") from None
     except (KeyError, IndexError, TypeError, ValueError):
-        raise HTTPException(502, "Gemini returned invalid feedback. Please retry.") from None
+        raise HTTPException(502, f"{name} returned invalid feedback. Please retry.") from None
 
 
 async def refine(request: FeedbackRequest, service: RecommendationService) -> FeedbackResponse:
