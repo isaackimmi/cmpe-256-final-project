@@ -20,7 +20,17 @@ function QueryProvider({ children }: { children: ReactNode }) {
         const task = queryTask(query.queryKey);
         // Inactive searches may finish after the user has moved to another input.
         if (task && (task === "sample" ? query.getObserversCount() > 0 : query.isActive())) {
-          notify(task, errorMessage(error, task));
+          const searchInput = query.queryKey[0] === "search" && document.activeElement instanceof HTMLInputElement
+            ? document.activeElement : null;
+          const fetchMeta = query.state.fetchMeta;
+          notify(task, errorMessage(error, task), query.queryKey[0] === "search"
+            ? () => {
+              // Restore the search dropdown after moving focus to the toast.
+              if (searchInput?.isConnected) searchInput.focus({ preventScroll: true });
+              // Preserve "load more" intent so a failed page retries that page.
+              void query.fetch(undefined, { meta: fetchMeta ?? undefined }).catch(() => {});
+            }
+            : undefined);
         }
       },
       onSuccess(_data, query) {

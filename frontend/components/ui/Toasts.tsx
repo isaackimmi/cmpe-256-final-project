@@ -1,20 +1,21 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { AlertCircle, X } from "lucide-react";
+import { AlertCircle } from "lucide-react";
+import { ToastRootProvider, ToastViewport, Toast, ToastClose, ToastDescription, ToastAction } from "./Toast";
 
-type Notice = { id: string; message: string };
-type Notify = (id: string, message: string) => void;
+type Notice = { id: string; message: string; retry?: () => void };
+type Notify = (id: string, message: string, retry?: () => void) => void;
 const ToastContext = createContext<{ notify: Notify; dismiss: (id: string) => void }>({ notify: () => {}, dismiss: () => {} });
 export const useToast = () => useContext(ToastContext);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [notices, setNotices] = useState<Notice[]>([]);
   const dismiss = useCallback((id: string) => setNotices(current => current.filter(item => item.id !== id)), []);
-  const notify = useCallback<Notify>((id, message) => {
+  const notify = useCallback<Notify>((id, message, retry) => {
     // One notice per operation, even across query retries or rapid map movements.
     setNotices(current => current.some(item => item.id === id && item.message === message)
-      ? current : [...current.filter(item => item.id !== id), { id, message }].slice(-3));
+      ? current : [...current.filter(item => item.id !== id), { id, message, retry }].slice(-3));
   }, []);
   useEffect(() => {
     const offline = () => notify("connection", "You’re offline. Your trip is still here. Searches will resume when you reconnect.");
@@ -29,17 +30,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, [notify]);
   return <ToastContext.Provider value={{ notify, dismiss }}>
     {children}
-    <section aria-label="Notifications" aria-live="polite" aria-relevant="additions text"
-      className="[body:has([role=dialog])_&]:hidden pointer-events-none fixed inset-x-3 top-[70px] z-[100] mx-auto grid max-w-sm gap-2 pb-[env(safe-area-inset-bottom)] sm:top-auto sm:right-5 sm:bottom-5 sm:left-auto">
-      {notices.map(notice => <div key={notice.id} data-toast
-        className="pointer-events-auto flex items-start gap-3 rounded-xl border border-(--edge) bg-(--surface) p-4 text-sm text-(--ink) shadow-xl">
-        <AlertCircle aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-(--blue)" />
-        <p className="min-w-0 flex-1">{notice.message}</p>
-        <button type="button" aria-label="Dismiss notification" className="-m-2 grid size-10 shrink-0 place-items-center rounded-lg hover:bg-(--tint) focus-visible:outline-2 focus-visible:outline-(--blue)"
-          onClick={() => dismiss(notice.id)}>
-          <X aria-hidden="true" className="size-4" />
-        </button>
-      </div>)}
-    </section>
+    <ToastRootProvider duration={8000} swipeDirection="right">
+      {notices.map(notice => <Toast key={notice.id} data-toast variant="destructive"
+        onOpenChange={open => { if (!open) dismiss(notice.id); }}>
+        <AlertCircle aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+        <div className="min-w-0 flex-1 space-y-2">
+          <ToastDescription>{notice.message}</ToastDescription>
+          {notice.retry && <ToastAction altText="Retry search" onClick={notice.retry}>Retry</ToastAction>}
+        </div>
+        <ToastClose />
+      </Toast>)}
+      <ToastViewport label="Notifications" />
+    </ToastRootProvider>
   </ToastContext.Provider>;
 }

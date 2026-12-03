@@ -37,7 +37,7 @@ const submit = p => p.getByRole('button', { name: 'Find places', exact: true });
       assert.deepEqual(requests, [], 'startup must not depend on API requests');
 
       await sample(page).click();
-      await page.getByRole('alert').filter({ hasText: 'sample trip' }).waitFor();
+      await page.locator('[data-toast]').filter({ hasText: 'sample trip' }).waitFor();
       assert.equal(requests.length, 3, 'sample failure must not automatically retry');
       assert(await input(page).isEnabled(), 'failed sample must leave the form usable');
 

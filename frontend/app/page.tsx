@@ -174,11 +174,6 @@ export default function Home() {
                     onClick={loadSampleTrip}>
                     {demo.isFetching ? "Loading sample trip…" : "Try a sample trip"}
                   </Button>
-                  {demo.isPaused ? (
-                    <p role="status">You’re offline. You can still plan your own trip.</p>
-                  ) : demo.isError ? (
-                    <p role="alert">We couldn’t load the sample trip. Try again or plan your own trip.</p>
-                  ) : null}
                 </div>
               )}
             </>
