@@ -62,9 +62,28 @@ async def stress(url: str, model: str, output: Path, history_file: Path):
         for invalid in ({"dest_month": True}, {"dest_month": 13}, {"home_region_id": "unknown"}):
             response = await client.post("/recommendations", json={**cases[0], **invalid})
             assert response.status_code == 422
+        # Exercise the real public catalog at the supported history limit.
+        catalog_ids = []
+        for offset in range(0, 500, 100):
+            response = await client.get("/places/search", params={"limit": 100, "offset": offset})
+            response.raise_for_status()
+            catalog_ids.extend(place["id"] for place in response.json()["items"])
+        assert len(set(catalog_ids)) == 500
+        started = time.perf_counter()
+        large = await client.post("/recommendations", json={**cases[0], "visited_place_ids": catalog_ids})
+        large.raise_for_status()
+        assert large.json()["model_version"] == model
+        assert len(large.json()["results"]) == 10
+        assert set(catalog_ids).isdisjoint(place["id"] for place in large.json()["results"])
+        large_seconds = time.perf_counter() - started
+        assert large_seconds < 45
+        oversized = await client.post("/recommendations", json={**cases[0], "visited_place_ids": [*catalog_ids, catalog_ids[0]]})
+        assert oversized.status_code == 422
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps({"model_version": model, "real_model": True,
-                                      "provider_calls": 0, "validation_checks": 3,
+                                      "provider_calls": 0, "validation_checks": 4,
+                                      "history_boundary": {"accepted": 500, "rejected": 501,
+                                                           "large_history_seconds": large_seconds},
                                       "warmup_requests": len(cases), "stress": reports}, indent=2) + "\n")
 
 
