@@ -18,14 +18,23 @@ import torch
 
 from ml.ranking.serving import RecommendationRanker
 from ml.retrieval.serving import eligible_pois, load_poi_tables
-from ml.retrieval.serving_hybrid import HybridRetriever, RRF_SETTINGS, _check_checkpoint, _load_embedding_ids, _validate_embeddings
+from ml.retrieval.serving_hybrid import (
+    HybridRetriever, RRF_SETTINGS, _check_checkpoint, _check_rrf, _load_embedding_ids, _validate_embeddings,
+)
 from ml.serving_assets import FeatureSnapshot, sha256_file
 import numpy as np
 
 
 def export(gold: Path, checkpoint_path: Path, output: Path, *, revision: str,
-           encoder: str, canonical_destinations: set[str], fold: int = 0, trips_per_fold: int | None = None):
-    """Generate candidates from saved weights and the same per-request history."""
+           encoder: str, canonical_destinations: set[str], fold: int = 0, trips_per_fold: int | None = None,
+           rrf: dict | None = None, include_trip_ids: set | None = None,
+           version: str = "hybrid-two-tower-rrf-local-v1", checkpoint_retrained: bool = False):
+    """Generate candidates from saved weights and the same per-request history.
+
+    include_trip_ids fixes the exact trips of every fold they belong to; other
+    folds are sampled with trips_per_fold (per-fold size cap) when given.
+    """
+    rrf = _check_rrf(dict(RRF_SETTINGS if rrf is None else rrf))
     output.mkdir(parents=True, exist_ok=True)
     catalog_path, stats_path = gold / "pois_clean.parquet", gold / f"feat_poi_stats_fold{fold}.parquet"
     snapshot = FeatureSnapshot(revision, fold, sha256_file(catalog_path), sha256_file(stats_path))
@@ -39,12 +48,20 @@ def export(gold: Path, checkpoint_path: Path, output: Path, *, revision: str,
     regions = frozenset(catalog.loc[eligible_pois(catalog), "region_id"]) & canonical_destinations
     if not regions:
         raise ValueError("The canonical destination catalog has no eligible model regions.")
-    version = "hybrid-two-tower-rrf-local-v1"
-    retriever = HybridRetriever(version, regions, catalog, stats, checkpoint, ids, vectors)
+    retriever = HybridRetriever(version, regions, catalog, stats, checkpoint, ids, vectors, rrf=rrf)
     ranker = RecommendationRanker(catalog, stats)
     trips = pd.read_parquet(gold / "trips_multicity.parquet")
     trips = trips[trips.dest_region_id.isin(regions)]
-    if trips_per_fold:
+    if include_trip_ids is not None:
+        fixed = trips[trips.trip_id.isin(include_trip_ids)]
+        if len(fixed) != len(include_trip_ids):
+            raise ValueError(f"{len(include_trip_ids) - len(fixed)} included trip IDs are not exportable trips.")
+        rest = trips[~trips.fold.isin(set(fixed.fold))]
+        if trips_per_fold:
+            rest = pd.concat([group.sample(n=min(trips_per_fold, len(group)), random_state=42)
+                              for _, group in rest.groupby("fold", sort=True)])
+        trips = pd.concat([fixed, rest], ignore_index=True)
+    elif trips_per_fold:
         trips = trips.groupby("fold", group_keys=False).sample(n=min(trips_per_fold, trips.groupby("fold").size().min()), random_state=42)
     trips = trips.sort_values(["fold", "trip_id"])
     candidates = gold / f"candidates_hybrid_top100_fold{fold}.parquet"
@@ -97,12 +114,14 @@ def export(gold: Path, checkpoint_path: Path, output: Path, *, revision: str,
         "format_version": 1, "algorithm": "two-tower-rrf-v1", "model_version": version,
         "dataset_revision": revision, "val_fold": fold,
         "poi_catalog_sha256": snapshot.poi_catalog_sha256, "poi_stats_sha256": snapshot.poi_stats_sha256,
-        "encoder_version": encoder, "destinations": sorted(regions), "rrf": RRF_SETTINGS,
+        "encoder_version": encoder, "destinations": sorted(regions), "rrf": rrf,
         "candidates_sha256": sha256_file(candidates),
         "files": {role: {"file": os.path.relpath(path, output), "sha256": sha256_file(path)}
                   for role, path in {"checkpoint": copied_checkpoint, "embeddings": embedding_path, "embedding_ids": ids_path}.items()},
         "export": {"trips_per_fold": trips_per_fold, "seed": 42, "candidate_rows": count,
-                   "skipped_empty_trips": skipped, "checkpoint_retrained": False,
+                   "skipped_empty_trips": skipped, "checkpoint_retrained": checkpoint_retrained,
+                   "included_trip_ids": None if include_trip_ids is None else len(include_trip_ids),
+                   "trips_per_fold_exported": {str(k): int(v) for k, v in trips.groupby("fold").size().items()},
                    "history_policy": "online-selected-usable-history", "seconds": time.perf_counter()-started},
     }
     (output / "hybrid.manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
@@ -119,6 +138,13 @@ if __name__ == "__main__":
     parser.add_argument("--val-fold", type=int, default=0)
     parser.add_argument("--trips-per-fold", type=int)
     parser.add_argument("--destinations-db", type=Path)
+    parser.add_argument("--w-pop", type=float, default=RRF_SETTINGS["w_pop"])
+    parser.add_argument("--w-sem", type=float, default=RRF_SETTINGS["w_sem"])
+    parser.add_argument("--k-rrf", type=float, default=RRF_SETTINGS["k_rrf"])
+    parser.add_argument("--include-trip-ids", type=Path,
+                        help="Parquet with trip_id; those trips are exported exactly for their folds.")
+    parser.add_argument("--model-version", default="hybrid-two-tower-rrf-local-v1")
+    parser.add_argument("--checkpoint-retrained", action="store_true")
     args = parser.parse_args()
     if args.trips_per_fold is not None and args.trips_per_fold < 1:
         parser.error("--trips-per-fold must be positive")
@@ -126,4 +152,8 @@ if __name__ == "__main__":
     with Catalog(args.destinations_db) as destinations:
         canonical = set(destinations.region_ids())
     export(args.gold_dir, args.checkpoint, args.output, canonical_destinations=canonical, revision=args.dataset_revision,
-           encoder=args.encoder_version, fold=args.val_fold, trips_per_fold=args.trips_per_fold)
+           encoder=args.encoder_version, fold=args.val_fold, trips_per_fold=args.trips_per_fold,
+           rrf={"w_pop": args.w_pop, "w_sem": args.w_sem, "k_rrf": args.k_rrf},
+           include_trip_ids=None if args.include_trip_ids is None
+           else set(pd.read_parquet(args.include_trip_ids, columns=["trip_id"])["trip_id"]),
+           version=args.model_version, checkpoint_retrained=args.checkpoint_retrained)

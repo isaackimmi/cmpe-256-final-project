@@ -1045,7 +1045,15 @@ def main() -> None:
     parser.add_argument("--lr", type=float, default=2e-3)
     parser.add_argument("--out-dim", type=int, default=128)
     parser.add_argument("--top-k", type=int, default=DEFAULT_TOP_K)
+    parser.add_argument("--gold-dir", type=Path, help="Read Gold inputs from this directory instead of data/gold.")
+    parser.add_argument("--out-dir", type=Path,
+                        help="Write the checkpoint, predictions, history, and figure only under this directory.")
     args = parser.parse_args()
+    global DATA_GOLD_DIR, ARTIFACTS_DIR, PREDS_DIR, REPORTS_DIR
+    if args.gold_dir is not None:
+        DATA_GOLD_DIR = args.gold_dir
+    if args.out_dir is not None:
+        ARTIFACTS_DIR = PREDS_DIR = REPORTS_DIR = args.out_dir
     train_and_evaluate(
         val_fold=args.val_fold,
         epochs=args.epochs,
