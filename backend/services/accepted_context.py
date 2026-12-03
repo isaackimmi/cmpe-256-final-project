@@ -28,6 +28,8 @@ class AcceptedContext(BaseModel):
     session_id: str = Field(min_length=1, max_length=128)
     tripworld_region_id: str
     visited_place_ids: list[str]
+    dest_month: int | None = None
+    home_region_id: str | None = None
     votes: dict[str, Literal["like", "dislike"]] = Field(max_length=100)
     weights: dict[str, Weight] = Field(max_length=100)
     liked_positions: dict[str, Position] = Field(max_length=100)
@@ -76,7 +78,9 @@ def read_context(request: RecommendationRequest, *, allow_expired: bool = False)
         context = AcceptedContext.model_validate_json(raw)
         if (context.session_id != request.session_id
                 or context.tripworld_region_id != request.tripworld_region_id
-                or context.visited_place_ids != sorted(set(request.visited_place_ids))):
+                or context.visited_place_ids != sorted(set(request.visited_place_ids))
+                or context.dest_month != request.dest_month
+                or context.home_region_id != request.home_region_id):
             raise ValueError("scope")
     except (ValueError, TypeError, UnicodeError):
         raise HTTPException(409, INVALID_CONTEXT) from None

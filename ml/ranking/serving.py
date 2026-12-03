@@ -21,6 +21,7 @@ from ml.ranking.features import (
     SEMANTIC_FEATURES,
     SEMANTIC_WEIGHTS,
     TASTE_DEFAULTS,
+    add_relative_features,
     feature_paths,
 )
 from ml.ranking.inference import load_ranker, model_feature_fold, predict_scores, verify_artifact_sources
@@ -262,7 +263,9 @@ class RecommendationRanker:
             rows[list(OPTIONAL_FEATURES)] = np.nan
         if self._artifact and self._artifact["format_version"] == 0:
             rows[list(OPTIONAL_FEATURES)] = rows[list(OPTIONAL_FEATURES)].fillna(0)
-        return rows.astype("float32")
+        rows = rows.astype("float32")
+        # One request is one trip: percentile ranks over the whole scored pool, as in training.
+        return add_relative_features(rows, self._artifact["features"], group=None) if self._artifact else rows
 
     def rank_request(
         self, request: Mapping[str, object], candidates: pd.DataFrame, *, retrieval_mode: str = "popularity",

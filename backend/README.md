@@ -47,6 +47,16 @@ metadata. [Release/build details](artifacts/PLACES.md)
 
 ## Model serving
 
+The local hybrid planner now supplies `dest_month` (integer 1–12) and
+`home_region_id` (canonical catalog ID). They reach both recommendation and
+feedback inference unchanged. For a hybrid bundle, additionally configure
+`TRIPWORLD_HYBRID_MANIFEST`; see the [local hybrid runbook](../docs/LOCAL_HYBRID.md).
+Use `/home-regions/search` for home IDs: it preserves destination aliases and
+adds model POI regions that are not travel destinations. With no loaded model,
+the endpoint still serves the bundled destination catalog.
+The four-file automatic deployment package below covers the popularity path;
+the hybrid local run uses its additional embedding/checkpoint files directly.
+
 The Render build and local launcher can install a versioned model archive before
 startup. Set **both** `TRIPWORLD_MODEL_BUNDLE_URL` (an HTTPS download URL) and
 `TRIPWORLD_MODEL_BUNDLE_SHA256` (the independently verified archive checksum).

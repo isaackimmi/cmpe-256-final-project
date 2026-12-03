@@ -27,6 +27,17 @@ from ml.serving_assets import ArtifactError, FeatureSnapshot, read_manifest, ver
 RRF_SETTINGS = {"w_pop": 0.40, "w_sem": 0.05, "k_rrf": 40.0}
 
 
+def _check_rrf(rrf) -> dict:
+    """Accept only the three RRF weights as finite numbers (nonnegative weights, positive k)."""
+    if not isinstance(rrf, dict) or set(rrf) != set(RRF_SETTINGS):
+        raise ArtifactError("Unsupported hybrid RRF settings.")
+    values = {name: rrf[name] for name in RRF_SETTINGS}
+    if (not all(type(v) in (int, float) and np.isfinite(v) for v in values.values())
+            or values["w_pop"] < 0 or values["w_sem"] < 0 or values["k_rrf"] <= 0):
+        raise ArtifactError("Unsupported hybrid RRF settings.")
+    return {name: float(value) for name, value in values.items()}
+
+
 def _load_embedding_ids(path: Path) -> pd.Index:
     schema = pq.read_schema(path)
     if "poi_id" not in schema.names or not (pa.types.is_string(schema.field("poi_id").type)
@@ -81,8 +92,9 @@ class HybridRetriever:
             version = manifest["model_version"]
             if (type(manifest.get("format_version")) is not int or manifest["format_version"] != 1
                     or manifest.get("algorithm") != "two-tower-rrf-v1"
-                    or not isinstance(version, str) or not version.strip() or manifest.get("rrf") != RRF_SETTINGS):
+                    or not isinstance(version, str) or not version.strip()):
                 raise ArtifactError("Unsupported hybrid manifest version, algorithm, or RRF settings.")
+            rrf = _check_rrf(manifest.get("rrf"))
             if (manifest["dataset_revision"] != snapshot.dataset_revision
                     or type(manifest["val_fold"]) is not int or manifest["val_fold"] != snapshot.fold
                     or manifest["poi_catalog_sha256"] != snapshot.poi_catalog_sha256
@@ -108,7 +120,7 @@ class HybridRetriever:
             ids = _load_embedding_ids(paths["embedding_ids"])
             embeddings = np.load(paths["embeddings"], allow_pickle=False, mmap_mode="r")
             _validate_embeddings(embeddings, len(ids), checkpoint["config"]["sem_dim"])
-            return cls(version, destinations, catalog, poi_stats, checkpoint, ids, embeddings)
+            return cls(version, destinations, catalog, poi_stats, checkpoint, ids, embeddings, rrf=rrf)
         except ArtifactError:
             raise
         except (OSError, ValueError, TypeError, KeyError, RuntimeError, EOFError, ImportError,
@@ -117,8 +129,9 @@ class HybridRetriever:
 
     def __init__(
         self, version: str, destinations: frozenset[str], catalog: pd.DataFrame, poi_stats: pd.DataFrame,
-        checkpoint: dict, ids: pd.Index, embeddings: np.ndarray,
+        checkpoint: dict, ids: pd.Index, embeddings: np.ndarray, *, rrf: dict | None = None,
     ):
+        self.rrf = _check_rrf(dict(RRF_SETTINGS if rrf is None else rrf))
         if not ids.isin(catalog["poi_id"]).all():
             raise ArtifactError("The embedding ID table contains POIs outside the serving catalog.")
         eligible = eligible_pois(catalog) & catalog["region_id"].isin(destinations)
@@ -194,7 +207,7 @@ class HybridRetriever:
         query, pooled_history = self._query(city, history, month, home_region)
         indices, rrf, tower, mean = _hybrid_rrf_city_batch(
             query, pooled_history, self._item_vectors[city_rows], candidate_embeddings, popularity,
-            top_k=DEFAULT_TOP_K, device="cpu", **RRF_SETTINGS,
+            top_k=DEFAULT_TOP_K, device="cpu", **self.rrf,
         )
         maximum, top3 = compute_multi_interest_for_city(
             indices, candidate_embeddings, [history.index], ws.all_poi_embs, self._embed_lookup,
