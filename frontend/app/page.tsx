@@ -22,14 +22,14 @@ import type {
 
 const MapView = lazy(() => import("../components/MapView"));
 
-type Trip = { destination: Destination | null; visited: Place[] };
+type Trip = { destination: Destination | null; visited: Place[]; home: Destination | null; month: number | null };
 
 export default function Home() {
   const { theme, toggle } = useTheme();
   const demo = useDemoTrip();
   const [editedTrip, setEditedTrip] = useState<Trip | null>(null);
-  const trip = editedTrip ?? demo.data ?? { destination: null, visited: [] };
-  const { destination, visited } = trip;
+  const trip = editedTrip ?? demo.data ?? { destination: null, visited: [], home: null, month: null };
+  const { destination, visited, home, month } = trip;
   const [restoreSubmitFocus, setRestoreSubmitFocus] = useState(false);
   const itinerary = useItinerarySession();
   const { session } = itinerary;
@@ -45,8 +45,9 @@ export default function Home() {
   const selected = results.find(place => place.id === selectedId) ?? results[0];
 
   function startTrip() {
-    if (!destination || !visited.length) return;
-    itinerary.begin({ tripworld_region_id: destination.id, visited_place_ids: visited.map(place => place.id) });
+    if (!destination || !visited.length || !home || !month) return;
+    itinerary.begin({ tripworld_region_id: destination.id, visited_place_ids: visited.map(place => place.id),
+      home_region_id: home.id, dest_month: month });
     setBounds(undefined);
     setSelectedId(null);
     setDialogOpen(false);
@@ -55,8 +56,8 @@ export default function Home() {
   }
 
   function updateTrip(next: Trip) {
-    if (tripIdentity(next.destination?.id, next.visited.map(p => p.id)) !==
-        tripIdentity(destination?.id, visited.map(p => p.id))) {
+    if (tripIdentity(next.destination?.id, next.visited.map(p => p.id), next.month, next.home?.id) !==
+        tripIdentity(destination?.id, visited.map(p => p.id), month, home?.id)) {
       itinerary.clear();
       setBounds(undefined);
       setDialogOpen(false);
@@ -162,7 +163,7 @@ export default function Home() {
               <Button
                 variant="ghost"
                 onClick={() =>
-                  setEditedTrip({ destination: null, visited: [] })
+                  setEditedTrip({ destination: null, visited: [], home: null, month: null })
                 }
               >
                 Start an empty trip
@@ -172,12 +173,16 @@ export default function Home() {
             <TripSetup
               visited={visited}
               destination={destination}
+              home={home}
+              month={month}
+              setHome={(next) => updateTrip({ ...trip, home: next })}
+              setMonth={(next) => updateTrip({ ...trip, month: next })}
               onInteract={() => setEditedTrip((current) => current ?? trip)}
               setVisited={(next) =>
-                updateTrip({ destination, visited: next })
+                updateTrip({ ...trip, visited: next })
               }
               setDestination={(next) =>
-                updateTrip({ destination: next, visited })
+                updateTrip({ ...trip, destination: next })
               }
               submit={startTrip}
               autoFocusSubmit={restoreSubmitFocus}

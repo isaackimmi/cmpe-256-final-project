@@ -12,6 +12,11 @@ npm run dev
 
 Open [localhost:3000](http://localhost:3000). Set `MODEL_API_URL` in `.env.local` to the origin of the FastAPI instance to use. The example points to port 8000 on your machine.
 
+On Vercel, use the `frontend` root directory and set server-only `MODEL_API_URL`
+to the Render origin. `/api/ready` verifies trained-model availability; `/api/health`
+checks HTTP liveness only. Browsing/catalog proxies allow 45 seconds for a Render
+cold start. Explicit feedback keeps its 10-second budget and manual retry behavior.
+
 ## Itinerary preferences
 
 Build itinerary opens the dialog. Like, Dislike and Undo are local edits; use
@@ -22,15 +27,18 @@ reuse the backend's accepted context without additional Gemini calls.
 ## Checks and demo capture
 
 Run `npm test`, `npx tsc --noEmit`, and `npm run build` here. For opt-in browser
-integration checks, start Next.js and the real backend first, with
-`GEMINI_API_KEY` and `ITINERARY_SIGNING_KEY` configured on the backend. Then run:
+integration checks, start Next.js and FastAPI first. Configure the matched
+recommendation bundle, past-place database, `GEMINI_API_KEY`, and
+`ITINERARY_SIGNING_KEY` on the backend. Then run:
 
 ```sh
 QA_BASE_URL=http://127.0.0.1:3000 QA_OUTPUT_DIR=/tmp/itinerary-qa npm run test:e2e
 ```
 
-This performs live generation calls through the app. It intercepts only explicitly
-labelled error and response-delay cases. `QA_MODE=edges`, `QA_MODE=offscreen`, or
+This sends generation requests through both running services to the backend's
+configured provider. The script intercepts explicitly labelled error and
+response-delay cases. The checks use the seeded Kyoto trip and choose votes from
+the current ranked results. `QA_MODE=edges`, `QA_MODE=offscreen`, or
 `QA_MODE=demos` selects a subset. The default runs all checks and records desktop
 and mobile demos. `QA_CHROMIUM` overrides the Chromium executable (default
 `/usr/bin/chromium`). Install Playwright's FFmpeg helper with

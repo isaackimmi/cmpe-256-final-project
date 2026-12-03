@@ -18,7 +18,7 @@ Open [the API docs](http://127.0.0.1:8000/docs) to try an endpoint, or [the heal
 automatically. The compressed release is downloaded once, checked against the
 SHA-256 hashes and sizes in `artifacts/places.manifest.json`, and extracted to
 `data/backend/places.sqlite`. A matching cached database needs no download.
-No ML packages, manual upload, download URL setting, or persistent disk are needed.
+The database installer uses Python's standard library and the pinned manifest.
 Download/validation failures stop setup without replacing the previous database.
 
 For backend-only setup, run from the repository root:
@@ -41,13 +41,91 @@ The installer preserves that file and fails clearly if it is missing. It does
 not replace custom databases with the pinned release.
 
 The pinned release uses the merged cleaning/export rules and original Unicode
-names. It serves autocomplete only; this does not enable real model inference
-or change the recommendation service's history validation. See
-[release/build details](artifacts/PLACES.md).
+names. When a model bundle is configured, startup compares its cleaned POI
+projection with this database so autocomplete and scoring share IDs and place
+metadata. [Release/build details](artifacts/PLACES.md)
+
+## Model serving
+
+The local hybrid planner now supplies `dest_month` (integer 1–12) and
+`home_region_id` (canonical catalog ID). They reach both recommendation and
+feedback inference unchanged. For a hybrid bundle, additionally configure
+`TRIPWORLD_HYBRID_MANIFEST`; see the [local hybrid runbook](../docs/LOCAL_HYBRID.md).
+Use `/home-regions/search` for home IDs: it preserves destination aliases and
+adds model POI regions that are not travel destinations. With no loaded model,
+the endpoint still serves the bundled destination catalog.
+The four-file automatic deployment package below covers the popularity path;
+the hybrid local run uses its additional embedding/checkpoint files directly.
+
+The Render build and local launcher can install a versioned model archive before
+startup. Set **both** `TRIPWORLD_MODEL_BUNDLE_URL` (an HTTPS download URL) and
+`TRIPWORLD_MODEL_BUNDLE_SHA256` (the independently verified archive checksum).
+These are deployment settings, not Gemini credentials. The archive is downloaded,
+verified, safely staged, and selected atomically under `data/model-serving/current`.
+A matching cached release works offline. An invalid archive preserves the prior
+release. Downloads do not train or silently replace a model with sample scores.
+
+Package an existing, trusted run using its matching feature snapshot:
+
+```sh
+python -m backend.package_model_bundle --run-dir /path/to/run \
+  --gold-dir /path/to/gold --output /path/to/model-bundle.tar.gz
+```
+
+The archive includes `run/manifest.json`, `run/ranker.joblib`,
+`gold/pois_clean.parquet`, and one `gold/feat_poi_stats_foldN.parquet`. Upload it
+to a versioned release, then configure its URL and the printed SHA-256 in Render.
+An approved production artifact is still required; local diagnostic artifacts do
+not establish prediction-time model quality.
+
+Set `TRIPWORLD_RANKER_RUN_DIR` to the directory containing the trusted
+`manifest.json` and `ranker.joblib`. Set `TRIPWORLD_GOLD_DIR` to that run's
+matching `pois_clean.parquet` and `feat_poi_stats_foldN.parquet` directory.
+Install `requirements.txt` on Python 3.12. The published past-place database
+or a matching custom one is also required.
+
+Those two directory overrides are unnecessary when using the automatic bundle
+installer; the backend discovers the installed `current/run` and `current/gold`.
+
+FastAPI loads the validated adapter once per worker. With absent, incompatible,
+or unsupported assets, recommendation and feedback requests return 503.
+`/health` checks HTTP liveness. The configured popularity and LightGBM diagnostic
+passed local serving tests. The production artifact and deployment checks are
+recorded in the integration report. [Backend integration report](../ml/ranking/integration/11_BACKEND_INTEGRATION_REPORT.md)
+
+`GET /ready` exercises real trained-model inference and returns its version,
+retrieval version, and destination coverage. Missing assets or inference errors
+return 503. The Render Blueprint uses `/ready` so a search-only process cannot
+be mistaken for a working recommender deployment. Next.js exposes `/api/ready`.
+Provision and verify the bundle **before deploying this PR**.
+
+The earlier audit measured a 1.3 GiB startup peak, exceeding Render's free 512 MiB
+plan. The loader now retains compact Arrow strings and avoids a duplicate POI-ID
+set; capacity must still be checked with the selected release. No paid plan is
+selected automatically by this PR. Use one worker to avoid duplicating the model.
+
+## Itinerary feedback
 
 For dialog feedback, set `GEMINI_API_KEY` in the backend environment.
 `GEMINI_MODEL` defaults to `gemini-3.5-flash-lite`. Browsing requires no key.
 See the [feedback API contract and request diagrams](../docs/BACKEND_RECOMMENDATIONS_AND_AGENT.md).
+
+To use a local or other OpenAI-compatible model instead (for example LM Studio
+with `~/.lmstudio/bin/lms server start`), opt in with:
+
+```sh
+export AGENT_LLM_PROVIDER=openai_compatible
+export AGENT_LLM_BASE_URL=http://127.0.0.1:1234/v1   # serves /chat/completions
+export AGENT_LLM_MODEL=gemma-4-26b-a4b-it-mlx
+export AGENT_LLM_TIMEOUT_S=8                           # optional, default 8
+export AGENT_LLM_API_KEY=...                           # optional bearer token
+```
+
+The server must support `response_format` with `json_schema`. The prompt,
+validation and status codes (503 unavailable, 504 timeout, 502 invalid output)
+match Gemini's. Keep the timeout below the Next.js proxy's 10-second limit. A
+local model can be several seconds slower on the first request after it idles,
+so send one warm-up generation before a demo.
 
 Explicit Generate/Update also requires server-only `ITINERARY_SIGNING_KEY` (at
 least 32 bytes), shared across backend workers and stable across restarts. It
@@ -82,14 +160,10 @@ or Japanese/Thai word segmentation are added. For `q=Kyoto`, the first item is:
 {"id":"Q35765","name":"Kyoto","country":"Japan","canonical_name":"Osaka","canonical_metro_label":"Osaka (Keihanshin)","matched_alias":"Kyoto"}
 ```
 
-The picker displays the alias and broader metro area. Past-place search uses the
-separately built cleaned-POI catalog described above; recommendations remain sample-backed. Kyoto/Osaka (`Q35765`) and London (`Q84`)
-have `stub-v1` sample results; other valid destination IDs return 503 until model
-integration is ready. Unknown IDs return 422. Catalog coverage is not model coverage.
-The shared service still validates visit history against sample POIs; connecting
-cleaned-POI history to ranking belongs to the model-serving adapter. With no
-past-place database, use **Start an empty trip** to browse destinations; past-place
-search remains unavailable until its separate database is provisioned.
+The picker displays the alias and broader metro area. Both recommendation
+endpoints accept these canonical IDs and validate visited IDs against the
+configured cleaned POI snapshot. With no past-place database, use **Start an
+empty trip** to browse destinations.
 
 `artifacts/tripworld_destinations.manifest.json` records source/checksum metadata;
 its `_purpose` field explains that it is not runtime configuration. The server
@@ -98,12 +172,11 @@ upstream documentation/scripts unchanged for redistribution; FastAPI never
 executes them. See [artifact notices](artifacts/README.md). Notebook/export tooling
 and detailed generated reports are kept separately from this runtime integration.
 
-Tests need only backend test dependencies, from the repository root:
+Run backend contract tests from the repository root:
 
 ```sh
 backend/.venv/bin/pip install -r backend/requirements-test.txt
-backend/.venv/bin/python -m unittest discover -s tests -p 'test_destination*.py' -v
-backend/.venv/bin/python -m unittest discover -s tests -p test_backend_contract.py -v
+backend/.venv/bin/python -m pytest tests/test_destination_api.py tests/test_backend_contract.py
 ```
 
 Source limitation: names and aliases reflect the pinned release, not all world

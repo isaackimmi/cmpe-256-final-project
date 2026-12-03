@@ -13,7 +13,8 @@ export function useRecommendations(request: RecommendationRequest | null, accept
   // successful response for this trip so its pins survive retries as well.
   const tripKey =
     request &&
-    JSON.stringify([request.session_id, request.tripworld_region_id, request.visited_place_ids, request.accepted_context]);
+    JSON.stringify([request.session_id, request.tripworld_region_id, request.visited_place_ids,
+      request.dest_month, request.home_region_id, request.accepted_context]);
   const [last, setLast] = useState<{
     tripKey: string;
     data: RecommendationResponse;

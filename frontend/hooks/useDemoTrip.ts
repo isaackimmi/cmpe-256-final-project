@@ -21,16 +21,17 @@ async function findSample<T extends { id: string }>(
 
 export function useDemoTrip() {
   return useQuery({
-    queryKey: ["a1-sample-trip", "tripworld-region-ids"],
+    queryKey: ["sample-trip", "cleaned-poi-ids"],
     staleTime: Infinity,
     queryFn: async ({ signal }) => {
-      const [destination, fishHouse, golfCourse] = await Promise.all([
+      const [destination, park, gardens, home] = await Promise.all([
         findSample<Destination>("destinations", "Kyoto", "Q35765", signal),
-        findSample<Place>("places", "Fish House", "a1-mamas", signal),
-        findSample<Place>("places", "Gold Course", "a1-golf", signal),
+        findSample<Place>("places", "Gunnersbury Park", "foursquare:4d52bfb4e02754813108b8b6", signal),
+        findSample<Place>("places", "Kensington Gardens", "foursquare:4b7ffcd1f964a520e94830e3", signal),
+        findSample<Destination>("destinations", "London", "Q84", signal),
       ]);
-      if (!destination || !fishHouse || !golfCourse) return null;
-      return { destination, visited: [fishHouse, golfCourse] };
+      if (!destination || !park || !gardens || !home) return null;
+      return { destination, visited: [park, gardens], home, month: 6 };
     },
   });
 }

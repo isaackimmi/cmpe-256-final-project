@@ -28,6 +28,7 @@ def main():
     install_if_changed(BACKEND / "requirements.txt", BACKEND / ".venv/.requirements-hash",
                        [python, "-m", "pip", "install", "-r", "requirements.txt"])
     subprocess.run([python, "-m", "backend.install_place_catalog"], cwd=ROOT, check=True)
+    subprocess.run([python, "-m", "backend.install_model_bundle"], cwd=ROOT, check=True)
     install_if_changed(FRONTEND / "package-lock.json", FRONTEND / "node_modules/.dev-lock-hash",
                        ["npm", "ci"])
 

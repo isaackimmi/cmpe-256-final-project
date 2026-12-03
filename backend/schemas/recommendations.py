@@ -1,5 +1,4 @@
-from typing import Literal
-
+from typing import Annotated
 from pydantic import AliasChoices, BaseModel, Field, model_validator
 
 from ..models import Place
@@ -17,19 +16,17 @@ class Bounds(BaseModel):
             raise ValueError("south must be at or below north")
         return self
 
-    def contains(self, place: Place) -> bool:
-        in_range = self.west <= place.lng <= self.east
-        if self.west > self.east:
-            in_range = place.lng >= self.west or place.lng <= self.east
-        return in_range and self.south <= place.lat <= self.north
-
 
 class RecommendationRequest(BaseModel):
     tripworld_region_id: str = Field(
         validation_alias=AliasChoices("tripworld_region_id", "destination_region_id"),
         description="Use the id returned by /destinations/search.",
     )
-    visited_place_ids: list[str] = Field(min_length=1)
+    visited_place_ids: list[Annotated[str, Field(min_length=1, max_length=256)]] = Field(min_length=1, max_length=500)
+    dest_month: Annotated[int, Field(strict=True, ge=1, le=12)] | None = Field(
+        default=None, description="Travel month: 1 for January through 12 for December. Required for warm hybrid requests.")
+    home_region_id: str | None = Field(default=None, min_length=1, max_length=256,
+        description="Use the id returned by /home-regions/search. Required for warm hybrid requests.")
     bounds: Bounds | None = None
     session_id: str | None = Field(default=None, min_length=1, max_length=128)
     accepted_context: str | None = Field(default=None, min_length=1, max_length=65536)
@@ -41,7 +38,5 @@ class Recommendation(Place):
 
 
 class RecommendationResponse(BaseModel):
-    # TODO(model-serving): Accept the loaded ranker artifact's version and pass it
-    # through both responses when a real scoring adapter replaces the fixture.
-    model_version: Literal["stub-v1"] = "stub-v1"
+    model_version: str
     results: list[Recommendation]

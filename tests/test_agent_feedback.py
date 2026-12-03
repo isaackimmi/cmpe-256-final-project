@@ -1,14 +1,12 @@
 from unittest import TestCase
 from unittest.mock import patch
 
-from fastapi.testclient import TestClient
-from backend.main import app
+from backend_fixtures import mocked_model_client
 
 
 class FeedbackTests(TestCase):
     def setUp(self):
-        self.client = TestClient(app)
-        self.addCleanup(self.client.close)
+        self.client = self.enterContext(mocked_model_client())
         self.signing = patch.dict("os.environ", {"ITINERARY_SIGNING_KEY": "test-signing-key-with-at-least-32-bytes"})
         self.signing.start()
         self.addCleanup(self.signing.stop)

@@ -16,7 +16,12 @@ export async function forwardToBackend(request: Request, path: string) {
       headers: { "Content-Type": "application/json" },
       body: request.method === "POST" ? await request.text() : undefined,
       cache: "no-store",
-      signal: AbortSignal.any([request.signal, AbortSignal.timeout(10000)]),
+      // Catalog/browse calls may wake a sleeping Render instance. Generation
+      // retains the existing budget; Gemini itself is limited to eight seconds.
+      signal: AbortSignal.any([
+        request.signal,
+        AbortSignal.timeout(path === "/agent/feedback" ? 10000 : 45000),
+      ]),
     });
     return new Response(response.body, {
       status: response.status,
@@ -26,7 +31,10 @@ export async function forwardToBackend(request: Request, path: string) {
         "Cache-Control": "no-store",
       },
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.name === "TimeoutError") {
+      return Response.json({ error: "Backend timed out. It may be starting up; please retry." }, { status: 504 });
+    }
     return Response.json({ error: "Backend unavailable" }, { status: 503 });
   }
 }

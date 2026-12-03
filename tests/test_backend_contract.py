@@ -7,8 +7,7 @@ from backend.main import app
 
 class BackendContractTests(unittest.TestCase):
     def setUp(self):
-        self.client = TestClient(app)
-        self.addCleanup(self.client.close)
+        self.client = self.enterContext(TestClient(app))
 
     def test_last_page_has_no_next_offset(self):
         for path in ("/destinations/search",):

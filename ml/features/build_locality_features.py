@@ -20,6 +20,7 @@ How to improve this module (Person 1 ideas):
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 import time
 import duckdb
 
@@ -27,19 +28,23 @@ from ml.config import DATA_GOLD_DIR
 from ml.features.popularity import create_training_poi_counts
 
 
-def build_locality_features(val_fold: int = 0) -> None:
+def build_locality_features(val_fold: int = 0, gold_dir: Path | None = None, out_dir: Path | None = None) -> None:
+    """Read Gold inputs from gold_dir (default data/gold) and write the three tables to out_dir (default gold_dir)."""
     t0 = time.perf_counter()
+    gold = Path(gold_dir) if gold_dir is not None else DATA_GOLD_DIR
+    out = Path(out_dir) if out_dir is not None else gold
+    out.mkdir(parents=True, exist_ok=True)
     con = duckdb.connect()
-    create_training_poi_counts(con, val_fold, gold_dir=DATA_GOLD_DIR)
+    create_training_poi_counts(con, val_fold, gold_dir=gold)
 
-    pois_path = DATA_GOLD_DIR / "pois_clean.parquet"
-    trips_path = DATA_GOLD_DIR / "trips_multicity.parquet"
-    hist_path = DATA_GOLD_DIR / "trip_history_exploded.parquet"
-    targ_path = DATA_GOLD_DIR / "trip_targets_exploded.parquet"
+    pois_path = gold / "pois_clean.parquet"
+    trips_path = gold / "trips_multicity.parquet"
+    hist_path = gold / "trip_history_exploded.parquet"
+    targ_path = gold / "trip_targets_exploded.parquet"
 
-    supply_out = DATA_GOLD_DIR / "feat_city_supply.parquet"
-    poi_stats_out = DATA_GOLD_DIR / f"feat_poi_stats_fold{val_fold}.parquet"
-    taste_out = DATA_GOLD_DIR / "feat_user_locality_taste.parquet"
+    supply_out = out / "feat_city_supply.parquet"
+    poi_stats_out = out / f"feat_poi_stats_fold{val_fold}.parquet"
+    taste_out = out / "feat_user_locality_taste.parquet"
 
     print("[Person 1 - 1/3] Computing city activity supply & affordances (`feat_city_supply.parquet`)...")
     con.execute(f"""
@@ -210,14 +215,16 @@ def build_locality_features(val_fold: int = 0) -> None:
     """)
 
     elapsed = time.perf_counter() - t0
-    print(f"Done in {elapsed:.1f}s! Wrote Person 1 locality features to `{DATA_GOLD_DIR}`.")
+    print(f"Done in {elapsed:.1f}s! Wrote Person 1 locality features to `{out}`.")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build Person 1 locality & opportunity-normalized features.")
     parser.add_argument("--val-fold", type=int, default=0, help="Validation fold held out from tourist count stats")
+    parser.add_argument("--gold-dir", type=Path, help="Read Gold inputs from this directory instead of data/gold")
+    parser.add_argument("--out-dir", type=Path, help="Write the feature tables here instead of the Gold directory")
     args = parser.parse_args()
-    build_locality_features(val_fold=args.val_fold)
+    build_locality_features(val_fold=args.val_fold, gold_dir=args.gold_dir, out_dir=args.out_dir)
 
 
 if __name__ == "__main__":

@@ -25,6 +25,10 @@ from ml.ranking.features import (
     FEATURE_COLS,
     OPTIONAL_FEATURES,
     PREPROCESSING,
+    RELATIVE_DEFINITION,
+    RELATIVE_FEATURES,
+    RELATIVE_SOURCES,
+    add_relative_features,
     assemble_matrix,
     audit_candidates,
     feature_paths,
@@ -37,6 +41,7 @@ from ml.ranking.features import (
     validate_feature_sources,
 )
 from ml.ranking.inference import MODEL_FORMAT_VERSION, predict_scores
+from ml.ranking.longtail import tail_poi_ids
 
 
 PREDICTION_BATCH_ROWS = 100_000
@@ -44,7 +49,8 @@ PREDICTION_SCHEMA = pa.schema([("trip_id", pa.int64()), ("poi_id", pa.string()),
 
 
 def _validate_training_sources(
-    con: duckdb.DuckDBPyConnection, schemas: dict[str, dict[str, str]], val_fold: int
+    con: duckdb.DuckDBPyConnection, schemas: dict[str, dict[str, str]], val_fold: int,
+    allow_unrecommendable_targets: bool = False,
 ) -> None:
     require_columns(
         schemas["trips"], "trips", "trip_id", "user_id", "fold", "dest_region_id", "n_target_pois",
@@ -66,11 +72,21 @@ def _validate_training_sources(
     if wrong_user_fold:
         raise ValueError(f"Gold trip fold disagrees with cv_folds.parquet (trip_id={wrong_user_fold[0]}).")
 
-    bad_target_group = con.execute("""
+    # Catalog cleanup (e.g. ml.features.geo_cleanup) can mark visited POIs as
+    # non-recommendable. Opting in keeps those visits as unreachable targets
+    # (misses for every method) while every other target check still applies.
+    recommendable_check = "" if allow_unrecommendable_targets else "OR p.is_recommendable IS DISTINCT FROM TRUE"
+    if allow_unrecommendable_targets:
+        unreachable = con.execute("""
+            SELECT COUNT(*), COUNT(DISTINCT y.trip_id) FROM targets y
+            JOIN poi_catalog p ON y.poi_id = p.poi_id WHERE p.is_recommendable IS DISTINCT FROM TRUE
+        """).fetchone()
+        print(f"Allowing {unreachable[0]:,} non-recommendable target visits in {unreachable[1]:,} trips (unreachable).")
+    bad_target_group = con.execute(f"""
         WITH target_groups AS (
             SELECT y.trip_id, COUNT(*) AS n_targets, COUNT(DISTINCT y.poi_id) AS n_pois,
                 COUNT(*) FILTER (WHERE y.fold IS DISTINCT FROM t.fold
-                    OR p.is_recommendable IS DISTINCT FROM TRUE
+                    {recommendable_check}
                     OR p.region_id IS DISTINCT FROM t.dest_region_id) AS invalid_targets
             FROM targets y
             LEFT JOIN trips t ON y.trip_id = t.trip_id
@@ -135,6 +151,7 @@ def _print_input_audit(
 def _prepare_ranking_data(
     candidates_path: Path, val_fold: int, train_sample_trips: int | None, gold_dir: Path,
     *, exclude_features: tuple[str, ...] = (), threads: int | None = None, memory_limit: str | None = None,
+    relative_features: bool = False, allow_unrecommendable_targets: bool = False,
 ):
     if not 0 <= val_fold < N_FOLDS:
         raise ValueError(f"val_fold must be between 0 and {N_FOLDS - 1}.")
@@ -165,12 +182,14 @@ def _prepare_ranking_data(
     ) as con:
         schemas = open_parquets(con, paths)
         validate_feature_sources(con, schemas)
-        _validate_training_sources(con, schemas, val_fold)
+        _validate_training_sources(con, schemas, val_fold, allow_unrecommendable_targets)
         schema = schemas["candidates"]
         audit_candidates(con, schema, training=True)
         retrieval = retrieval_expressions(schema)
         available = FEATURE_COLS + [feature for feature in OPTIONAL_FEATURES if feature in retrieval]
-        unknown = set(exclude_features) - set(FEATURE_COLS + list(OPTIONAL_FEATURES))
+        if relative_features:
+            available += [name for name in RELATIVE_FEATURES if RELATIVE_SOURCES[name] in available]
+        unknown = set(exclude_features) - set(FEATURE_COLS + list(OPTIONAL_FEATURES) + list(RELATIVE_FEATURES))
         if unknown:
             raise ValueError(f"Unknown excluded features: {', '.join(sorted(unknown))}.")
         feature_cols = [feature for feature in available if feature not in exclude_features]
@@ -257,9 +276,25 @@ def load_joined_matrix(
     return train_df, val_df, feature_cols
 
 
+def _apply_tail_label_gain(train_df: pd.DataFrame, gold_dir: Path, val_fold: int) -> tuple[pd.DataFrame, dict]:
+    """Grade positives: TAIL POIs (ml.ranking.longtail) get label 2, HEAD POIs keep 1, negatives 0.
+
+    With LightGBM's default label_gain (2^label - 1) a TAIL hit is worth 3x a HEAD hit.
+    The split uses feat_poi_stats_fold{val_fold}, which already excludes held-out visits.
+    """
+    is_tail = train_df["poi_id"].isin(set(tail_poi_ids(gold_dir, val_fold)))
+    positive = train_df["label"] > 0
+    train_df = train_df.assign(label=(positive.astype("int8") * (1 + is_tail.astype("int8"))).astype("int8"))
+    return train_df, {
+        "scheme": "graded: negative 0, HEAD positive 1, TAIL positive 2 (default label_gain 2^l-1)",
+        "tail_definition": "ml.ranking.longtail (per region, head = smallest v-desc prefix with >=50% of visits)",
+        "positives": int(positive.sum()), "tail_positives": int((positive & is_tail).sum()),
+    }
+
+
 def _fit_ranker(train_df: pd.DataFrame, feature_cols: list[str], threads: int | None) -> tuple[lgb.LGBMRanker, dict]:
     # Groups are contiguous in trip order. LambdaRank needs a positive/negative pair.
-    train_summary = train_df.groupby("trip_id", sort=False)["label"].agg(["size", "sum"])
+    train_summary = (train_df["label"] > 0).groupby(train_df["trip_id"], sort=False).agg(["size", "sum"])
     rankable = train_summary["sum"].between(1, train_summary["size"] - 1)
     train_groups = train_summary.loc[rankable, "size"].to_numpy()
     if not len(train_groups):
@@ -303,6 +338,16 @@ def _write_predictions(
 ) -> int:
     query = matrix_query(schema, features, selected_trips="val_trips", include_baseline=baseline is not None,
                          include_labels=False)
+    if any(feature in RELATIVE_FEATURES for feature in features):
+        # Percentile features need each trip's full pool, so score the (one-fold) matrix in one piece.
+        matrix = add_relative_features(con.execute(query).df(), features)
+        keys = [pa.array(matrix["trip_id"], pa.int64()), pa.array(matrix["poi_id"].astype(str), pa.string())]
+        scores = pa.array(predict_scores(model, matrix, features))
+        pq.write_table(pa.Table.from_arrays([*keys, scores], schema=PREDICTION_SCHEMA), destination)
+        if baseline is not None:
+            pq.write_table(pa.Table.from_arrays([*keys, pa.array(matrix["baseline_score"], pa.float64())],
+                                                schema=PREDICTION_SCHEMA), baseline)
+        return len(matrix)
     relation = con.sql(query)
     # DuckDB 1.x used fetch_record_batch; both APIs stream a PyArrow reader.
     reader = (relation.to_arrow_reader(PREDICTION_BATCH_ROWS) if hasattr(relation, "to_arrow_reader")
@@ -357,6 +402,9 @@ def train_and_predict(
     exclude_features: tuple[str, ...] = (),
     threads: int | None = None,
     memory_limit: str | None = None,
+    tail_label_gain: bool = False,
+    relative_features: bool = False,
+    allow_unrecommendable_targets: bool = False,
 ) -> Path:
     if not name or name in {".", ".."} or Path(name).name != name:
         raise ValueError("Experiment name must be a nonempty filename component.")
@@ -368,14 +416,26 @@ def train_and_predict(
     with _prepare_ranking_data(
         candidates_path, val_fold, train_sample_trips, gold_dir or DATA_GOLD_DIR,
         exclude_features=exclude_features, threads=threads, memory_limit=memory_limit,
+        relative_features=relative_features, allow_unrecommendable_targets=allow_unrecommendable_targets,
     ) as (con, schema, feature_cols, audit):
         evaluation = audit["evaluation"]
         print(
             f"Fold {val_fold}: {evaluation['trips_with_candidates']:,}/{evaluation['gold_trips']:,} trips "
             f"have candidates, candidate recall = {evaluation['candidate_recall']:.5f}."
         )
-        model, training = _fit_ranker(_training_matrix(con, schema, feature_cols), feature_cols, threads)
+        train_df = _training_matrix(con, schema, feature_cols)
+        label_scheme = {"scheme": "binary: positive 1, negative 0"}
+        if tail_label_gain:
+            train_df, label_scheme = _apply_tail_label_gain(train_df, gold_dir or DATA_GOLD_DIR, val_fold)
+            print(f"Tail label gain: {label_scheme['tail_positives']:,}/{label_scheme['positives']:,} "
+                  "training positives are TAIL (label 2).")
+        model, training = _fit_ranker(train_df, feature_cols, threads)
+        del train_df
         training.update({
+            "tail_label_gain": tail_label_gain, "label_scheme": label_scheme,
+            "allow_unrecommendable_targets": allow_unrecommendable_targets,
+            "relative_features": {name: RELATIVE_SOURCES[name] for name in feature_cols if name in RELATIVE_SOURCES},
+            "relative_feature_definition": RELATIVE_DEFINITION if relative_features else None,
             "candidate_file": candidates_path.name, "retrieval_mode": audit["retrieval_mode"],
             "folds_sampled": audit["train_folds"], "train_sample_trips": train_sample_trips,
             "excluded_features": sorted(set(exclude_features)), "lightgbm_version": lgb.__version__,
@@ -422,19 +482,28 @@ def main() -> None:
     parser.add_argument("--run-dir", type=Path, help="New directory for a model, predictions, baseline and manifest")
     parser.add_argument("--dataset-revision", help="Source dataset revision to record in a run bundle")
     parser.add_argument("--exclude-features", nargs="+", default=(), metavar="FEATURE", help="Training ablation")
+    parser.add_argument("--tail-label-gain", action="store_true",
+                        help="Label TAIL positives 2 and HEAD positives 1 (ml.ranking.longtail split)")
+    parser.add_argument("--relative-features", action="store_true",
+                        help="Add within-trip percentile ranks of sem_sim_top3, sem_sim_max, two_tower_score, user_cat_share")
+    parser.add_argument("--allow-unrecommendable-targets", action="store_true",
+                        help="Keep visits to POIs a catalog cleanup marked non-recommendable as unreachable targets")
     parser.add_argument("--threads", type=int, help="Limit DuckDB and LightGBM worker threads")
     parser.add_argument("--memory-limit", help="DuckDB memory limit, for example 2GB")
     parser.add_argument("--audit-only", action="store_true", help="Validate and summarize the handoff without fitting")
     args = parser.parse_args()
     candidates = args.candidates or args.gold_dir / f"candidates_popularity_top100_fold{args.val_fold}.parquet"
     try:
-        options = {"exclude_features": args.exclude_features, "threads": args.threads, "memory_limit": args.memory_limit}
+        options = {"exclude_features": args.exclude_features, "threads": args.threads, "memory_limit": args.memory_limit,
+                   "relative_features": args.relative_features,
+                   "allow_unrecommendable_targets": args.allow_unrecommendable_targets}
         if args.audit_only:
             with _prepare_ranking_data(candidates, args.val_fold, args.train_sample_trips, args.gold_dir, **options) as (_, _, _, audit):
                 print(json.dumps(audit["evaluation"], indent=2))
         else:
             train_and_predict(candidates, args.val_fold, args.train_sample_trips, args.name, gold_dir=args.gold_dir,
-                              run_dir=args.run_dir, dataset_revision=args.dataset_revision, **options)
+                              run_dir=args.run_dir, dataset_revision=args.dataset_revision,
+                              tail_label_gain=args.tail_label_gain, **options)
     except (OSError, ValueError, duckdb.Error) as exc:
         parser.exit(1, f"Stage 2 training: {exc}\n")
 

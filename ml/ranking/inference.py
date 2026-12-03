@@ -17,6 +17,7 @@ from ml.ranking.features import (
     FEATURE_COLS,
     OPTIONAL_FEATURES,
     PREPROCESSING,
+    RELATIVE_FEATURES,
     assemble_matrix,
     audit_candidates,
     feature_paths,
@@ -39,7 +40,7 @@ def load_ranker(model_path: Path) -> dict:
     if (
         not isinstance(features, list)
         or features != artifact["model"].feature_name_
-        or not set(features) <= set(FEATURE_COLS + list(OPTIONAL_FEATURES))
+        or not set(features) <= set(FEATURE_COLS + list(OPTIONAL_FEATURES) + list(RELATIVE_FEATURES))
     ):
         raise ValueError("Model feature names and ordering do not match the artifact schema.")
 
