@@ -12,6 +12,9 @@ npm run dev
 
 Open [localhost:3000](http://localhost:3000). Set `MODEL_API_URL` in `.env.local` to the origin of the FastAPI instance to use. The example points to port 8000 on your machine.
 
+The planner opens with an empty form. **Try a sample trip** optionally fills it
+from the real catalogs; loading or failing to load a sample never blocks editing.
+
 ## Itinerary preferences
 
 Build itinerary opens the dialog. Like, Dislike and Undo are local edits; use
@@ -20,6 +23,10 @@ results preserve the session. Find places explicitly starts fresh. Map requests
 reuse the backend's accepted context without additional Gemini calls.
 
 ## Checks and demo capture
+
+For startup regression checks, start Next.js and run `npm run test:startup`.
+These checks mock API responses and cover desktop/mobile startup without backend
+requests, sample failures, and preserving edits during a delayed sample response.
 
 Run `npm test`, `npx tsc --noEmit`, and `npm run build` here. For opt-in browser
 integration checks, start Next.js and the real backend first, with

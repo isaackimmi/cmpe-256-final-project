@@ -1,8 +1,7 @@
 "use client";
 
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useRef, useState } from "react";
 import { TripHeader } from "../components/TripHeader";
-import { PlannerLoading } from "../components/PlannerLoading";
 import { Sidebar, SidebarContent } from "../components/ui/Sidebar";
 import { ItineraryDialog } from "../components/ItineraryDialog";
 import { TripResults } from "../components/TripResults";
@@ -27,8 +26,8 @@ type Trip = { destination: Destination | null; visited: Place[] };
 export default function Home() {
   const { theme, toggle } = useTheme();
   const demo = useDemoTrip();
-  const [editedTrip, setEditedTrip] = useState<Trip | null>(null);
-  const trip = editedTrip ?? demo.data ?? { destination: null, visited: [] };
+  const [trip, setTrip] = useState<Trip>({ destination: null, visited: [] });
+  const tripRevision = useRef(0);
   const { destination, visited } = trip;
   const [restoreSubmitFocus, setRestoreSubmitFocus] = useState(false);
   const itinerary = useItinerarySession();
@@ -54,7 +53,17 @@ export default function Home() {
     setCameraRevision(revision => revision + 1);
   }
 
+  async function loadSampleTrip() {
+    const revision = tripRevision.current;
+    const result = await demo.refetch();
+    // Never replace input the user has started editing while the sample loads.
+    if (result.isSuccess && result.data && tripRevision.current === revision) {
+      updateTrip(result.data);
+    }
+  }
+
   function updateTrip(next: Trip) {
+    tripRevision.current += 1;
     if (tripIdentity(next.destination?.id, next.visited.map(p => p.id)) !==
         tripIdentity(destination?.id, visited.map(p => p.id))) {
       itinerary.clear();
@@ -62,7 +71,7 @@ export default function Home() {
       setDialogOpen(false);
       setSelectedId(null);
     }
-    setEditedTrip(next);
+    setTrip(next);
   }
 
   function changeBounds(next: Bounds) {
@@ -143,46 +152,36 @@ export default function Home() {
               }}
               resetBounds={bounds ? searchWholeDestination : undefined}
             />
-          ) : !editedTrip && demo.isPending && !demo.isPaused ? (
-            <PlannerLoading />
-          ) : !editedTrip &&
-            (demo.isError || (demo.isPending && demo.isPaused)) ? (
-            <section>
-              <h1>Plan your visit</h1>
-              {demo.isPaused ? (
-                <p role="status">
-                  The sample trip will load when you’re online.
-                </p>
-              ) : (
-                <>
-                  <p role="alert">We couldn’t load the sample trip.</p>
-                  <Button onClick={() => demo.refetch()}>Try again</Button>
-                </>
-              )}
-              <Button
-                variant="ghost"
-                onClick={() =>
-                  setEditedTrip({ destination: null, visited: [] })
-                }
-              >
-                Start an empty trip
-              </Button>
-            </section>
           ) : (
-            <TripSetup
-              visited={visited}
-              destination={destination}
-              onInteract={() => setEditedTrip((current) => current ?? trip)}
-              setVisited={(next) =>
-                updateTrip({ destination, visited: next })
-              }
-              setDestination={(next) =>
-                updateTrip({ destination: next, visited })
-              }
-              submit={startTrip}
-              autoFocusSubmit={restoreSubmitFocus}
-              resume={session ? () => setEditing(false) : undefined}
-            />
+            <>
+              <TripSetup
+                visited={visited}
+                destination={destination}
+                onInteract={() => { tripRevision.current += 1; }}
+                setVisited={(next) =>
+                  updateTrip({ destination, visited: next })
+                }
+                setDestination={(next) =>
+                  updateTrip({ destination: next, visited })
+                }
+                submit={startTrip}
+                autoFocusSubmit={restoreSubmitFocus}
+                resume={session ? () => setEditing(false) : undefined}
+              />
+              {!destination && !visited.length && (
+                <div className="mt-3">
+                  <Button variant="ghost" disabled={demo.isFetching || demo.isPaused}
+                    onClick={loadSampleTrip}>
+                    {demo.isFetching ? "Loading sample trip…" : "Try a sample trip"}
+                  </Button>
+                  {demo.isPaused ? (
+                    <p role="status">You’re offline. You can still plan your own trip.</p>
+                  ) : demo.isError ? (
+                    <p role="alert">We couldn’t load the sample trip. Try again or plan your own trip.</p>
+                  ) : null}
+                </div>
+              )}
+            </>
           )}
         </SidebarContent>
       </Sidebar>
