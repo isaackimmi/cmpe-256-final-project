@@ -1,0 +1,16 @@
+[
+  {
+    "name": "desktop",
+    "keyboardSelection": true,
+    "paginationStatus": 200,
+    "optionsAfterPagination": 40,
+    "clearAndEscape": true
+  },
+  {
+    "name": "mobile",
+    "keyboardSelection": true,
+    "paginationStatus": 200,
+    "optionsAfterPagination": 40,
+    "clearAndEscape": true
+  }
+]

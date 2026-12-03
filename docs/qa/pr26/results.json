@@ -1,0 +1,662 @@
+{
+  "commit": "42355a6",
+  "frontend": "http://127.0.0.1:3027",
+  "backend": "https://tripworld-api.onrender.com",
+  "mocked": false,
+  "profiles": [
+    {
+      "name": "desktop",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "searches": [
+        {
+          "catalog": "destinations",
+          "term": "Kyoto",
+          "status": 200,
+          "elapsed_ms": 1903,
+          "count": 1,
+          "first": [
+            {
+              "id": "Q35765",
+              "name": "Kyoto"
+            }
+          ],
+          "next_offset": null,
+          "visible_options": 1
+        },
+        {
+          "catalog": "destinations",
+          "term": "London",
+          "status": 200,
+          "elapsed_ms": 508,
+          "count": 2,
+          "first": [
+            {
+              "id": "Q84",
+              "name": "London"
+            },
+            {
+              "id": "Q23311",
+              "name": "City of London"
+            }
+          ],
+          "next_offset": null,
+          "visible_options": 2
+        },
+        {
+          "catalog": "destinations",
+          "term": "Boston",
+          "status": 200,
+          "elapsed_ms": 551,
+          "count": 1,
+          "first": [
+            {
+              "id": "Q100",
+              "name": "Boston"
+            }
+          ],
+          "next_offset": null,
+          "visible_options": 1
+        },
+        {
+          "catalog": "destinations",
+          "term": "東京",
+          "status": 200,
+          "elapsed_ms": 533,
+          "count": 0,
+          "first": [],
+          "next_offset": null,
+          "visible_options": 0
+        },
+        {
+          "catalog": "destinations",
+          "term": "Paris",
+          "status": 200,
+          "elapsed_ms": 568,
+          "count": 1,
+          "first": [
+            {
+              "id": "Q35765",
+              "name": "14th arrondissement of Paris"
+            }
+          ],
+          "next_offset": null,
+          "visible_options": 1
+        },
+        {
+          "catalog": "destinations",
+          "term": "zzzznoresults999",
+          "status": 200,
+          "elapsed_ms": 498,
+          "count": 0,
+          "first": [],
+          "next_offset": null,
+          "visible_options": 0
+        },
+        {
+          "catalog": "destinations",
+          "term": "Kyoto",
+          "error": "page.waitForResponse: Timeout 16000ms exceeded while waiting for event \"response\""
+        },
+        {
+          "catalog": "places",
+          "term": "coffee",
+          "status": 200,
+          "elapsed_ms": 1311,
+          "count": 20,
+          "first": [
+            {
+              "id": "foursquare:5468a91f498e5ae11a80882e",
+              "name": "#Selfie Coffee"
+            },
+            {
+              "id": "foursquare:57cd9c8f498e9105edc75652",
+              "name": "'78 Coffee Bağlar"
+            }
+          ],
+          "next_offset": 20,
+          "visible_options": 20
+        },
+        {
+          "catalog": "places",
+          "term": "museum",
+          "status": 200,
+          "elapsed_ms": 3893,
+          "count": 20,
+          "first": [
+            {
+              "id": "foursquare:56ca0986cd104ef5391c9821",
+              "name": "3D Museum of Wonders"
+            },
+            {
+              "id": "foursquare:4b5e705df964a520bb8e29e3",
+              "name": "5-Days Children's Cultural Science Museum"
+            }
+          ],
+          "next_offset": 20,
+          "visible_options": 20
+        },
+        {
+          "catalog": "places",
+          "term": "sushi",
+          "status": 200,
+          "elapsed_ms": 1566,
+          "count": 20,
+          "first": [
+            {
+              "id": "foursquare:4e2bcfd37d8b7deda6d50b88",
+              "name": "1 Chome Katsushima"
+            },
+            {
+              "id": "foursquare:4c89fe32e51e6dcb2adc64de",
+              "name": "1 Chome Matsushima"
+            }
+          ],
+          "next_offset": 20,
+          "visible_options": 20
+        },
+        {
+          "catalog": "places",
+          "term": "東京",
+          "status": 200,
+          "elapsed_ms": 9791,
+          "count": 20,
+          "first": [
+            {
+              "id": "foursquare:4e583c90c65b219786a97831",
+              "name": "(株)ヒューテックノオリン 東京支店"
+            },
+            {
+              "id": "foursquare:4f28e080e4b092dd9cf6a755",
+              "name": "(株)日本アクセス 東京中央ターミナル/(株)ギオン 川崎センター"
+            }
+          ],
+          "next_offset": 20,
+          "visible_options": 20
+        },
+        {
+          "catalog": "places",
+          "term": "Fish House",
+          "status": 503,
+          "elapsed_ms": 10233,
+          "error": "Backend unavailable"
+        },
+        {
+          "catalog": "places",
+          "term": "Gold Course",
+          "status": 503,
+          "elapsed_ms": 10229,
+          "error": "Backend unavailable"
+        },
+        {
+          "catalog": "places",
+          "term": "zzzznoresults999",
+          "status": 503,
+          "elapsed_ms": 10260,
+          "error": "Backend unavailable"
+        },
+        {
+          "catalog": "places",
+          "term": "coffee",
+          "status": 200,
+          "elapsed_ms": 669,
+          "count": 20,
+          "first": [
+            {
+              "id": "foursquare:5468a91f498e5ae11a80882e",
+              "name": "#Selfie Coffee"
+            },
+            {
+              "id": "foursquare:57cd9c8f498e9105edc75652",
+              "name": "'78 Coffee Bağlar"
+            }
+          ],
+          "next_offset": 20,
+          "visible_options": 20
+        },
+        {
+          "catalog": "destinations",
+          "term": "London",
+          "status": 200,
+          "elapsed_ms": 3467,
+          "count": 2,
+          "first": [
+            {
+              "id": "Q84",
+              "name": "London"
+            },
+            {
+              "id": "Q23311",
+              "name": "City of London"
+            }
+          ],
+          "next_offset": null,
+          "visible_options": 2
+        }
+      ],
+      "network": [
+        {
+          "path": "/api/destinations/search?q=Kyoto&offset=0&limit=20",
+          "status": 200,
+          "duration_ms": -1
+        },
+        {
+          "path": "/api/destinations/search?q=London&offset=0&limit=20",
+          "status": 200,
+          "duration_ms": -1
+        },
+        {
+          "path": "/api/destinations/search?q=Boston&offset=0&limit=20",
+          "status": 200,
+          "duration_ms": -1
+        },
+        {
+          "path": "/api/destinations/search?q=%E6%9D%B1%E4%BA%AC&offset=0&limit=20",
+          "status": 200,
+          "duration_ms": -1
+        },
+        {
+          "path": "/api/destinations/search?q=Paris&offset=0&limit=20",
+          "status": 200,
+          "duration_ms": -1
+        },
+        {
+          "path": "/api/destinations/search?q=zzzznoresults999&offset=0&limit=20",
+          "status": 200,
+          "duration_ms": -1
+        },
+        {
+          "path": "/api/places/search?q=coffee&offset=0&limit=20",
+          "status": 200,
+          "duration_ms": -1
+        },
+        {
+          "path": "/api/places/search?q=museum&offset=0&limit=20",
+          "status": 200,
+          "duration_ms": -1
+        },
+        {
+          "path": "/api/places/search?q=sushi&offset=0&limit=20",
+          "status": 200,
+          "duration_ms": -1
+        },
+        {
+          "path": "/api/places/search?q=%E6%9D%B1%E4%BA%AC&offset=0&limit=20",
+          "status": 200,
+          "duration_ms": -1
+        },
+        {
+          "path": "/api/places/search?q=Fish+House&offset=0&limit=20",
+          "status": 503,
+          "duration_ms": -1
+        },
+        {
+          "path": "/api/places/search?q=Gold+Course&offset=0&limit=20",
+          "status": 503,
+          "duration_ms": -1
+        },
+        {
+          "path": "/api/places/search?q=zzzznoresults999&offset=0&limit=20",
+          "status": 503,
+          "duration_ms": -1
+        },
+        {
+          "path": "/api/places/search?q=coffee&offset=0&limit=20",
+          "status": 200,
+          "duration_ms": -1
+        },
+        {
+          "path": "/api/destinations/search?q=London&offset=0&limit=20",
+          "status": 200,
+          "duration_ms": -1
+        }
+      ],
+      "errors": [],
+      "checks": [
+        "Empty form available; no startup API requests",
+        "Selected real Kyoto destination",
+        "Selected real place: #Selfie Coffee\nGeorge Town\n+",
+        "Find places enabled with destination and history",
+        "Removed selected history place",
+        "Rapid edits preserve final search input",
+        "Changed destination to London"
+      ],
+      "horizontalOverflow": false
+    },
+    {
+      "name": "mobile",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "searches": [
+        {
+          "catalog": "destinations",
+          "term": "Kyoto",
+          "status": 200,
+          "elapsed_ms": 939,
+          "count": 1,
+          "first": [
+            {
+              "id": "Q35765",
+              "name": "Kyoto"
+            }
+          ],
+          "next_offset": null,
+          "visible_options": 1
+        },
+        {
+          "catalog": "destinations",
+          "term": "London",
+          "status": 200,
+          "elapsed_ms": 733,
+          "count": 2,
+          "first": [
+            {
+              "id": "Q84",
+              "name": "London"
+            },
+            {
+              "id": "Q23311",
+              "name": "City of London"
+            }
+          ],
+          "next_offset": null,
+          "visible_options": 2
+        },
+        {
+          "catalog": "destinations",
+          "term": "Boston",
+          "status": 200,
+          "elapsed_ms": 532,
+          "count": 1,
+          "first": [
+            {
+              "id": "Q100",
+              "name": "Boston"
+            }
+          ],
+          "next_offset": null,
+          "visible_options": 1
+        },
+        {
+          "catalog": "destinations",
+          "term": "東京",
+          "status": 200,
+          "elapsed_ms": 711,
+          "count": 0,
+          "first": [],
+          "next_offset": null,
+          "visible_options": 0
+        },
+        {
+          "catalog": "destinations",
+          "term": "Paris",
+          "status": 200,
+          "elapsed_ms": 546,
+          "count": 1,
+          "first": [
+            {
+              "id": "Q35765",
+              "name": "14th arrondissement of Paris"
+            }
+          ],
+          "next_offset": null,
+          "visible_options": 1
+        },
+        {
+          "catalog": "destinations",
+          "term": "zzzznoresults999",
+          "status": 200,
+          "elapsed_ms": 705,
+          "count": 0,
+          "first": [],
+          "next_offset": null,
+          "visible_options": 0
+        },
+        {
+          "catalog": "destinations",
+          "term": "Kyoto",
+          "error": "page.waitForResponse: Timeout 16000ms exceeded while waiting for event \"response\""
+        },
+        {
+          "catalog": "places",
+          "term": "coffee",
+          "status": 200,
+          "elapsed_ms": 456,
+          "count": 20,
+          "first": [
+            {
+              "id": "foursquare:5468a91f498e5ae11a80882e",
+              "name": "#Selfie Coffee"
+            },
+            {
+              "id": "foursquare:57cd9c8f498e9105edc75652",
+              "name": "'78 Coffee Bağlar"
+            }
+          ],
+          "next_offset": 20,
+          "visible_options": 20
+        },
+        {
+          "catalog": "places",
+          "term": "museum",
+          "status": 200,
+          "elapsed_ms": 581,
+          "count": 20,
+          "first": [
+            {
+              "id": "foursquare:56ca0986cd104ef5391c9821",
+              "name": "3D Museum of Wonders"
+            },
+            {
+              "id": "foursquare:4b5e705df964a520bb8e29e3",
+              "name": "5-Days Children's Cultural Science Museum"
+            }
+          ],
+          "next_offset": 20,
+          "visible_options": 20
+        },
+        {
+          "catalog": "places",
+          "term": "sushi",
+          "status": 200,
+          "elapsed_ms": 936,
+          "count": 20,
+          "first": [
+            {
+              "id": "foursquare:4e2bcfd37d8b7deda6d50b88",
+              "name": "1 Chome Katsushima"
+            },
+            {
+              "id": "foursquare:4c89fe32e51e6dcb2adc64de",
+              "name": "1 Chome Matsushima"
+            }
+          ],
+          "next_offset": 20,
+          "visible_options": 20
+        },
+        {
+          "catalog": "places",
+          "term": "東京",
+          "status": 200,
+          "elapsed_ms": 5053,
+          "count": 20,
+          "first": [
+            {
+              "id": "foursquare:4e583c90c65b219786a97831",
+              "name": "(株)ヒューテックノオリン 東京支店"
+            },
+            {
+              "id": "foursquare:4f28e080e4b092dd9cf6a755",
+              "name": "(株)日本アクセス 東京中央ターミナル/(株)ギオン 川崎センター"
+            }
+          ],
+          "next_offset": 20,
+          "visible_options": 20
+        },
+        {
+          "catalog": "places",
+          "term": "Fish House",
+          "status": 200,
+          "elapsed_ms": 10077,
+          "count": 17,
+          "first": [
+            {
+              "id": "foursquare:4a7f7c0af964a5202ff41fe3",
+              "name": "Emeril's New Orleans Fish House"
+            },
+            {
+              "id": "foursquare:50053dc1e4b041a5cec8dbcc",
+              "name": "Fish House MARIO"
+            }
+          ],
+          "next_offset": null,
+          "visible_options": 17
+        },
+        {
+          "catalog": "places",
+          "term": "Gold Course",
+          "status": 503,
+          "elapsed_ms": 10255,
+          "error": "Backend unavailable"
+        },
+        {
+          "catalog": "places",
+          "term": "zzzznoresults999",
+          "status": 503,
+          "elapsed_ms": 10271,
+          "error": "Backend unavailable"
+        },
+        {
+          "catalog": "places",
+          "term": "coffee",
+          "status": 200,
+          "elapsed_ms": 774,
+          "count": 20,
+          "first": [
+            {
+              "id": "foursquare:5468a91f498e5ae11a80882e",
+              "name": "#Selfie Coffee"
+            },
+            {
+              "id": "foursquare:57cd9c8f498e9105edc75652",
+              "name": "'78 Coffee Bağlar"
+            }
+          ],
+          "next_offset": 20,
+          "visible_options": 20
+        },
+        {
+          "catalog": "destinations",
+          "term": "London",
+          "status": 200,
+          "elapsed_ms": 1015,
+          "count": 2,
+          "first": [
+            {
+              "id": "Q84",
+              "name": "London"
+            },
+            {
+              "id": "Q23311",
+              "name": "City of London"
+            }
+          ],
+          "next_offset": null,
+          "visible_options": 2
+        }
+      ],
+      "network": [
+        {
+          "path": "/api/destinations/search?q=Kyoto&offset=0&limit=20",
+          "status": 200,
+          "duration_ms": -1
+        },
+        {
+          "path": "/api/destinations/search?q=London&offset=0&limit=20",
+          "status": 200,
+          "duration_ms": -1
+        },
+        {
+          "path": "/api/destinations/search?q=Boston&offset=0&limit=20",
+          "status": 200,
+          "duration_ms": -1
+        },
+        {
+          "path": "/api/destinations/search?q=%E6%9D%B1%E4%BA%AC&offset=0&limit=20",
+          "status": 200,
+          "duration_ms": -1
+        },
+        {
+          "path": "/api/destinations/search?q=Paris&offset=0&limit=20",
+          "status": 200,
+          "duration_ms": -1
+        },
+        {
+          "path": "/api/destinations/search?q=zzzznoresults999&offset=0&limit=20",
+          "status": 200,
+          "duration_ms": -1
+        },
+        {
+          "path": "/api/places/search?q=coffee&offset=0&limit=20",
+          "status": 200,
+          "duration_ms": -1
+        },
+        {
+          "path": "/api/places/search?q=museum&offset=0&limit=20",
+          "status": 200,
+          "duration_ms": -1
+        },
+        {
+          "path": "/api/places/search?q=sushi&offset=0&limit=20",
+          "status": 200,
+          "duration_ms": -1
+        },
+        {
+          "path": "/api/places/search?q=%E6%9D%B1%E4%BA%AC&offset=0&limit=20",
+          "status": 200,
+          "duration_ms": -1
+        },
+        {
+          "path": "/api/places/search?q=Fish+House&offset=0&limit=20",
+          "status": 200,
+          "duration_ms": -1
+        },
+        {
+          "path": "/api/places/search?q=Gold+Course&offset=0&limit=20",
+          "status": 503,
+          "duration_ms": -1
+        },
+        {
+          "path": "/api/places/search?q=zzzznoresults999&offset=0&limit=20",
+          "status": 503,
+          "duration_ms": -1
+        },
+        {
+          "path": "/api/places/search?q=coffee&offset=0&limit=20",
+          "status": 200,
+          "duration_ms": -1
+        },
+        {
+          "path": "/api/destinations/search?q=London&offset=0&limit=20",
+          "status": 200,
+          "duration_ms": -1
+        }
+      ],
+      "errors": [],
+      "checks": [
+        "Empty form available; no startup API requests",
+        "Selected real Kyoto destination",
+        "Selected real place: #Selfie Coffee\nGeorge Town\n+",
+        "Find places enabled with destination and history",
+        "Removed selected history place",
+        "Rapid edits preserve final search input",
+        "Changed destination to London"
+      ],
+      "horizontalOverflow": false
+    }
+  ]
+}
