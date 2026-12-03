@@ -49,9 +49,6 @@ class RecommendationService:
                 Path(run_dir), Path(gold_dir), canonical_regions,
                 hybrid_manifest=Path(hybrid_manifest) if hybrid_manifest else None,
             )
-            if adapter.required_warm_request_fields:
-                required = ", ".join(adapter.required_warm_request_fields)
-                raise ArtifactError(f"The model requires fields the planner does not collect: {required}.")
             verify_source(Path(gold_dir) / "pois_clean.parquet")
             adapter.readiness()
         except (ArtifactError, CatalogUnavailable) as error:
@@ -68,6 +65,8 @@ class RecommendationService:
             return self.adapter.score({
                 "tripworld_region_id": request.tripworld_region_id,
                 "visited_place_ids": request.visited_place_ids,
+                "dest_month": request.dest_month,
+                "home_region_id": request.home_region_id,
             })
         except UnsupportedDestination:
             raise HTTPException(503, "Recommendations are not available for this destination yet.") from None

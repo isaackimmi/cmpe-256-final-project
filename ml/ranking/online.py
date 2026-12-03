@@ -169,6 +169,9 @@ class OnlineRecommender:
                   & history["venue_schema"].notna())
         ids = history.index[usable.fillna(False)][:1].tolist()
         self._readiness_request = {"tripworld_region_id": destination, "visited_place_ids": ids}
+        if self.required_warm_request_fields:
+            # Probe with valid context so readiness exercises the hybrid path.
+            self._readiness_request.update(dest_month=6, home_region_id=history.loc[ids[0], "region_id"])
 
     @property
     def required_warm_request_fields(self) -> tuple[str, ...]:

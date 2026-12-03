@@ -54,6 +54,7 @@ class AcceptedContextTests(TestCase):
     def test_tampering_and_cross_session_trip_history_rejected(self):
         token = self.generate()['accepted_context']
         for changed in [dict(session_id='other'), dict(tripworld_region_id='Q84'),
+                        dict(dest_month=7), dict(home_region_id='Q84'),
                         dict(visited_place_ids=['a1-mamas']), dict(accepted_context='bad.' + token.split('.')[1]),
                         dict(accepted_context=token+'x')]:
             with self.subTest(changed=changed):

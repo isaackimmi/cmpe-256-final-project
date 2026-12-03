@@ -279,7 +279,7 @@ def load_poi_workspace(
 
     return build_poi_workspace(
         pd.read_parquet(idx_path)["poi_id"].to_numpy(), np.load(emb_path).astype(np.float32),
-        pd.read_parquet(DATA_GOLD_DIR / "feat_poi_stats.parquet"), schema_vocab=schema_vocab,
+        pd.read_parquet(DATA_GOLD_DIR / f"feat_poi_stats_fold{val_fold}.parquet"), schema_vocab=schema_vocab,
         num_mean=num_mean, num_std=num_std, pop_alpha=pop_alpha, pop_mix=pop_mix,
     )
 

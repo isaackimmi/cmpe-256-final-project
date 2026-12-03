@@ -1,0 +1,78 @@
+# Local hybrid / Two-Tower recommender
+
+This work builds on PR #25. It keeps the existing Two-Tower architecture and
+checkpoint unchanged and supplies the month and home-region inputs it requires.
+The new month control is the shadcn Select; home search reuses the existing
+shadcn Command-based catalog picker. These are explicit user selections, not
+guesses made by the backend. Editing either input resets feedback; opening and
+closing an unchanged editor or browsing the map preserves it.
+
+## Generate the semantic files
+
+Prepare the same Gold snapshot used for model serving, including
+`pois_clean.parquet`, `feat_poi_stats_fold0.parquet`, trips, target labels, CV
+assignments, history, and locality/taste features. Do not mix independently
+cleaned POI IDs or reorder embeddings without their ID table.
+
+Install the ML dependencies in a Python environment (CPU PyTorch is sufficient).
+From the repository root:
+
+```sh
+python -m ml.retrieval.encode_pois_benchmark --skip-benchmark --chunk-size 20000 --batch-size 128
+```
+
+This uses BAAI/bge-small-en-v1.5 to produce `poi_embeddings.npy` and
+`poi_embedding_ids.parquet` in `data/gold/`. Intermediate chunks are resumable;
+keep the same source data, encoder, and chunk size when resuming. GPU is optional.
+
+## Export hybrid candidates
+
+The following runs the actual request-time Two-Tower + popularity + semantic
+retriever, with unchanged fusion settings. It produces a per-fold local sample
+for an integration run; omit `--trips-per-fold` for all eligible trips.
+
+```sh
+python -m ml.retrieval.export_hybrid_bundle \
+  --dataset-revision 254f142dfef42104783754019f7b7f4cfbf8d9a8 \
+  --encoder-version BAAI/bge-small-en-v1.5@5c38ec7c405ec4b44b94cc5a9bb96e735b38267a \
+  --trips-per-fold 2000
+```
+
+Outputs:
+
+- `data/gold/candidates_hybrid_top100_fold0.parquet`: real candidate rows, not a
+  saved model. Each row identifies a trip/place and contains retrieval scores.
+- `data/hybrid-serving/hybrid.manifest.json`: checksums, scope, fusion settings,
+  and relative paths that bind the retriever to its data and candidate export.
+- A byte-for-byte copy of the existing Two-Tower checkpoint in that directory.
+
+The exporter uses the online retriever so eligibility, selected-history handling,
+and visited-place exclusion match live requests. It does not train Two-Tower.
+The existing checkpoint predates detailed input-hash provenance; its historical
+quality numbers are not validation of this newly assembled snapshot.
+
+## Matching ranking run
+
+Use the existing LightGBM training code with the hybrid candidate file and
+matching Gold tables. Keep month and home/prior-travel features because the
+planner now collects them. An existing popularity-trained ranker is not relabeled
+as hybrid. Compare retrieval and ranking on the same held-out sample, and label
+sampled diagnostic results separately from a full benchmark.
+
+## Run the app
+
+The local API uses `TRIPWORLD_RANKER_RUN_DIR`, `TRIPWORLD_GOLD_DIR`,
+`TRIPWORLD_HYBRID_MANIFEST`, and the existing SQLite catalog paths. Set
+`MODEL_API_URL` for the Next.js server. Both recommendations and explicit feedback
+requests carry `dest_month` (1–12) and `home_region_id` (canonical region ID).
+The sample trip visibly selects June and London. Empty trips require the user
+to make these selections before searching.
+
+`/ready` must perform a trained prediction with valid context. Missing context
+on a warm hybrid request returns 422. Unknown regions and invalid months are
+rejected. Accepted feedback is signed for the exact month/home/history/session.
+Gemini remains limited to explicit Generate/Update actions.
+
+No Render/Vercel deployment or paid capacity change is part of this local work.
+Real-data evaluation, stress results, and video links will be added after the
+generated assets and UI checks complete.

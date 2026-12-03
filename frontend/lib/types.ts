@@ -30,6 +30,8 @@ export interface SearchPage<T> {
 }
 
 export interface RecommendationRequest {
+  dest_month?: number;
+  home_region_id?: string;
   visited_place_ids: string[];
   tripworld_region_id: string;
   bounds?: Bounds;

@@ -77,6 +77,7 @@ async def refine(request: FeedbackRequest, service: RecommendationService) -> Fe
         version=2, source_version=pool.model_version, pool_digest=pool_digest(pool),
         session_id=request.session_id, tripworld_region_id=request.tripworld_region_id,
         visited_place_ids=sorted(set(request.visited_place_ids)), votes=votes, weights=weights,
+        dest_month=request.dest_month, home_region_id=request.home_region_id,
         liked_positions={i: positions[i] for i, vote in votes.items() if vote == "like"},
         expires_at=int(time.time()) + TOKEN_TTL,
     )

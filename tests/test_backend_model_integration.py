@@ -160,7 +160,7 @@ def test_real_model_feedback_through_mocked_gemini_http(real_client, monkeypatch
     assert len(calls) == 1
 
 
-@pytest.mark.parametrize("problem", ["unconfigured", "missing", "legacy", "planner-inputs", "search-snapshot"])
+@pytest.mark.parametrize("problem", ["unconfigured", "missing", "legacy", "search-snapshot"])
 def test_startup_model_errors_are_visible_without_fixtures(problem, tmp_path, monkeypatch, caplog):
     run_dir = tmp_path / "run"
     monkeypatch.setenv("TRIPWORLD_RANKER_RUN_DIR", str(run_dir))
@@ -176,17 +176,13 @@ def test_startup_model_errors_are_visible_without_fixtures(problem, tmp_path, mo
         (run_dir / "ranker.joblib").symlink_to(old)
         (run_dir / "manifest.json").write_text(json.dumps({"outputs": {"ranker.joblib": sha256_file(old)}}))
         expected = "Stage 2"
-    elif problem in ("planner-inputs", "search-snapshot"):
+    elif problem == "search-snapshot":
         from types import SimpleNamespace
 
-        required = ("dest_month", "home_region_id") if problem == "planner-inputs" else ()
         monkeypatch.setattr(OnlineRecommender, "from_bundle",
-                            lambda *args, **kwargs: SimpleNamespace(required_warm_request_fields=required))
-        if required:
-            expected = "fields the planner does not collect: dest_month, home_region_id"
-        else:
-            monkeypatch.setenv("TRIPWORLD_PLACES_DB", str(tmp_path / "missing.sqlite"))
-            expected = "Cannot verify past-place database"
+                            lambda *args, **kwargs: SimpleNamespace())
+        monkeypatch.setenv("TRIPWORLD_PLACES_DB", str(tmp_path / "missing.sqlite"))
+        expected = "Cannot verify past-place database"
 
     with patch("backend.services.agent.interpret") as provider, TestClient(app) as client:
         assert client.get("/health").json() == {"status": "ok"}

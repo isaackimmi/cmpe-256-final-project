@@ -23,6 +23,8 @@ class RecommendationRequest(BaseModel):
         description="Use the id returned by /destinations/search.",
     )
     visited_place_ids: list[Annotated[str, Field(min_length=1, max_length=256)]] = Field(min_length=1, max_length=500)
+    dest_month: Annotated[int, Field(strict=True, ge=1, le=12)] | None = None
+    home_region_id: str | None = Field(default=None, min_length=1, max_length=256)
     bounds: Bounds | None = None
     session_id: str | None = Field(default=None, min_length=1, max_length=128)
     accepted_context: str | None = Field(default=None, min_length=1, max_length=65536)

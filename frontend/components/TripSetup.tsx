@@ -9,8 +9,14 @@ import { plannerStyles } from "./plannerStyles";
 import { SearchField } from "./SearchField";
 import { ScrollArea } from "./ui/ScrollArea";
 import { Button } from "./ui/Button";
+import { Label } from "./ui/Label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/Select";
 
 type Props = {
+  home: Destination | null;
+  month: number | null;
+  setHome: (home: Destination) => void;
+  setMonth: (month: number | null) => void;
   visited: Place[];
   destination: Destination | null;
   setVisited: (places: Place[]) => void;
@@ -22,6 +28,7 @@ type Props = {
 };
 
 export function TripSetup({
+  home, month, setHome, setMonth,
   visited,
   destination,
   setVisited,
@@ -32,6 +39,10 @@ export function TripSetup({
   resume,
 }: Props) {
   const [placeText, setPlaceText] = useState("");
+  const [homeText, setHomeText] = useState("");
+  const [homeOpen, setHomeOpen] = useState(false);
+  const [editingHome, setEditingHome] = useState(false);
+  const homes = useDestinationSearch(homeText, homeOpen);
   const [destinationText, setDestinationText] = useState("");
   const [editingDestination, setEditingDestination] = useState(false);
   const [placesOpen, setPlacesOpen] = useState(false);
@@ -114,6 +125,48 @@ export function TripSetup({
           )}
         </div>
       )}
+      <div className="mt-5 space-y-4">
+        <div>
+          <Label htmlFor="travel-month" className={plannerStyles.label}>Travel month</Label>
+          <Select value={month ? String(month) : ""} onValueChange={(value) => setMonth(Number(value))}>
+            <SelectTrigger id="travel-month" className={cn(plannerStyles.field, "w-full text-(--ink)")}>
+              <SelectValue placeholder="Select a month" />
+            </SelectTrigger>
+            <SelectContent className="border-(--edge) bg-(--surface) text-(--ink)">
+              {Array.from({ length: 12 }, (_, i) => (
+                <SelectItem key={i + 1} value={String(i + 1)} className="focus:bg-(--tint) focus:text-(--ink)">
+                  {new Date(2024, i, 1).toLocaleString("en", { month: "long" })}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        {home && !editingHome ? (
+          <div>
+            <span className={plannerStyles.label}>Home region</span>
+            <Button variant="ghost" className={cn(plannerStyles.field, "w-full whitespace-normal text-left font-normal")}
+              aria-label={`Change home region: ${home.name}`} onClick={() => setEditingHome(true)}>
+              <MapPin size={18} />
+              <span className="min-w-0 flex-1 wrap-anywhere text-(--ink)">
+                {[home.name, home.country].filter(Boolean).join(", ")}
+                {home.canonical_metro_label && home.canonical_metro_label !== home.name && (
+                  <small className="block text-xs text-(--muted)">{home.canonical_metro_label} area</small>
+                )}
+              </span>
+              <ChevronDown size={16} />
+            </Button>
+          </div>
+        ) : (
+          <div>
+            <SearchField<Destination> label="Home region" placeholder="Search your home city or region"
+              expanded={homeOpen} onOpenChange={setHomeOpen} text={homeText} setText={setHomeText}
+              items={homes.data?.pages.flatMap((page) => page.items) ?? []} query={homes}
+              detail={(city) => [city.country, city.canonical_metro_label].filter(Boolean).join(" · ")}
+              onSelect={(item) => { setHome(item); setHomeOpen(false); setHomeText(""); setEditingHome(false); }} />
+            {home && <Button variant="ghost" onClick={() => { setEditingHome(false); setHomeOpen(false); }}>Cancel home change</Button>}
+          </div>
+        )}
+      </div>
       <section className={plannerStyles.history}>
         <h2>Previously visited destinations</h2>
         <p>Add the specific places you visited on earlier trips.</p>
@@ -167,7 +220,7 @@ export function TripSetup({
       <Button
         className={plannerStyles.primaryButton}
         autoFocus={autoFocusSubmit}
-        disabled={!visited.length || !destination || editingDestination}
+        disabled={!visited.length || !destination || !home || !month || editingDestination || editingHome}
         onClick={submit}
       >
         Find places <ArrowRight size={18} />
