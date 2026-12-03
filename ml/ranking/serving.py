@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 import json
 from numbers import Real
 from pathlib import Path
@@ -21,6 +21,7 @@ from ml.ranking.features import (
     SEMANTIC_FEATURES,
     SEMANTIC_WEIGHTS,
     TASTE_DEFAULTS,
+    add_relative_features,
     feature_paths,
 )
 from ml.ranking.inference import load_ranker, model_feature_fold, predict_scores, verify_artifact_sources
@@ -128,20 +129,23 @@ def _local_explanations(artifact: dict, rows: pd.DataFrame) -> dict[str, str]:
     return positive.idxmax(axis=1).map(CONTRIBUTION_REASONS).to_dict()
 
 
+def _place_record(poi_id: str, place: pd.Series) -> dict:
+    name, locality, schema = (place.get(key) for key in ("name", "city_name", "venue_schema"))
+    category = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", schema.removeprefix("schema:")) if isinstance(schema, str) else None
+    return {
+        "id": poi_id, "name": name if isinstance(name, str) and name.strip() else poi_id,
+        "tripworld_region_id": place["region_id"], "lat": float(place["lat"]), "lng": float(place["lon"]),
+        "locality": locality if isinstance(locality, str) else None, "category": category,
+    }
+
+
 def _planner_response(places: pd.DataFrame, ranked: pd.DataFrame, version: str, explanations: dict[str, str]) -> dict:
     results = []
     for rank, (poi_id, place) in enumerate(places.loc[ranked.index].iterrows(), start=1):
         explanation = explanations.get(poi_id, "Selected from places in this destination.")
         if ranked.at[poi_id, "preferred"]:
             explanation = "Matches a category you selected."
-        name, locality, schema = (place.get(key) for key in ("name", "city_name", "venue_schema"))
-        category = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", schema.removeprefix("schema:")) if isinstance(schema, str) else None
-        results.append({
-            "id": poi_id, "name": name if isinstance(name, str) and name.strip() else poi_id,
-            "tripworld_region_id": place["region_id"], "lat": float(place["lat"]), "lng": float(place["lon"]),
-            "locality": locality if isinstance(locality, str) else None, "category": category,
-            "rank": rank, "explanation": explanation,
-        })
+        results.append({**_place_record(poi_id, place), "rank": rank, "explanation": explanation})
     return {"model_version": version, "results": results}
 
 
@@ -151,10 +155,16 @@ class RecommendationRanker:
     def __init__(self, catalog: pd.DataFrame, poi_stats: pd.DataFrame | None = None, artifact: dict | None = None):
         _validate_poi_table(catalog, CATALOG_COLUMNS, "POI catalog")
         self._catalog = catalog.set_index("poi_id")
+        # Pandas Arrow string indexes repeatedly convert the full catalog when
+        # looked up with request-local Python IDs. Cache a native hash index once;
+        # keep names, regions, and other columns compact and Arrow-backed.
+        self._catalog.index = pd.Index(self._catalog.index.to_numpy(dtype=object), dtype=object, name="poi_id")
         for name in ("lat", "lon", "google_num_reviews"):
             if name in self._catalog:
                 self._catalog[name] = _number(self._catalog[name])
         self._stats = poi_stats.set_index("poi_id") if poi_stats is not None else pd.DataFrame()
+        if poi_stats is not None:
+            self._stats.index = pd.Index(self._stats.index.to_numpy(dtype=object), dtype=object, name="poi_id")
         self._artifact = artifact
         self.model_status = "loaded" if artifact else "no model configured"
         eligible = self._catalog[self._catalog["is_recommendable"].eq(True)]
@@ -212,6 +222,51 @@ class RecommendationRanker:
         # Person 1 emits taste rows only for categories available in at least one history city.
         return taste[taste["was_available_in_history"].eq(1)]
 
+    def _eligible_rows(
+        self, candidates: pd.DataFrame, destination: str, visited: Collection[str], bounds: object = None,
+    ) -> tuple[pd.DataFrame, pd.DataFrame]:
+        retrieval = _retrieval_rows(candidates, destination)
+        places = self._catalog.reindex(retrieval.index)
+        eligible = (
+            places["region_id"].eq(destination) & places["is_recommendable"].eq(True)
+            & ~places.index.isin(visited) & _bounds_mask(places, bounds)
+        )
+        places = places[eligible.fillna(False)]
+        return places, retrieval.loc[places.index]
+
+    def _history(self, visited: Collection[str], destination: str) -> pd.DataFrame:
+        history = self._catalog.loc[self._catalog.index.intersection(visited)]
+        history = history[history["region_id"].ne(destination)].dropna(subset=["region_id", "venue_schema"])
+        history = history[history["region_id"].str.strip().ne("") & history["venue_schema"].str.strip().ne("")]
+        if "is_noise" in history:
+            history = history[~history["is_noise"].eq(True)]
+        return history
+
+    def _feature_rows(
+        self, places: pd.DataFrame, retrieval: pd.DataFrame, history: pd.DataFrame,
+        month: int | None, home_region: str | None,
+    ) -> pd.DataFrame:
+        rows = retrieval.copy()
+        taste = self._taste(history, home_region).reindex(places["venue_schema"])
+        taste.index = places.index
+        stats = self._stats.reindex(places.index)
+        rows["dest_month"] = month
+        rows["n_history_cities"] = history["region_id"].nunique()
+        rows["n_history_pois"] = len(history)
+        for name, default in POI_DEFAULTS.items():
+            rows[name] = _number(stats[name]).fillna(default) if name in stats else default
+        for name, default in TASTE_DEFAULTS.items():
+            rows[name] = _number(taste[name]).fillna(default)
+        if home_region is None:
+            rows.loc[rows["user_cat_visits"] > 0, "user_prior_travel_cat_visits"] = np.nan
+        if history.empty:
+            rows[list(OPTIONAL_FEATURES)] = np.nan
+        if self._artifact and self._artifact["format_version"] == 0:
+            rows[list(OPTIONAL_FEATURES)] = rows[list(OPTIONAL_FEATURES)].fillna(0)
+        rows = rows.astype("float32")
+        # One request is one trip: percentile ranks over the whole scored pool, as in training.
+        return add_relative_features(rows, self._artifact["features"], group=None) if self._artifact else rows
+
     def rank_request(
         self, request: Mapping[str, object], candidates: pd.DataFrame, *, retrieval_mode: str = "popularity",
         strategy: str = "auto",
@@ -235,44 +290,19 @@ class RecommendationRanker:
         if home_region is not None and (not isinstance(home_region, str) or not home_region.strip()):
             raise ValueError("home_region_id must be a nonempty string.")
 
-        retrieval = _retrieval_rows(candidates, destination)
-        places = self._catalog.reindex(retrieval.index)
-        eligible = (
-            places["region_id"].eq(destination) & places["is_recommendable"].eq(True)
-            & ~places.index.isin(visited) & _bounds_mask(places, request.get("bounds"))
-        )
-        places = places[eligible.fillna(False)]
+        places, retrieval = self._eligible_rows(candidates, destination, visited, request.get("bounds"))
         stage1_version = f"stage1-{retrieval_mode}-score"
         if places.empty:
             return {"model_version": stage1_version if strategy == "stage1" else FALLBACK_VERSION, "results": []}
-        rows = retrieval.loc[places.index].assign(preferred=places["venue_schema"].isin(preferred))
+        preferred_places = places["venue_schema"].isin(preferred)
         if strategy == "stage1":
+            rows = retrieval.assign(preferred=preferred_places)
             best = rows.sort_values(["preferred", "stage1_score", "poi_id"], ascending=[False, False, True]).head(10)
             return _planner_response(places, best, stage1_version, {})
 
-        history = self._catalog.loc[self._catalog.index.intersection(visited)]
-        history = history[history["region_id"].ne(destination)].dropna(subset=["region_id", "venue_schema"])
-        if "is_noise" in history:
-            history = history[~history["is_noise"].eq(True)]
-        taste = self._taste(history, home_region).reindex(places["venue_schema"])
-        taste.index = places.index
-        stats = self._stats.reindex(places.index)
-        rows["dest_month"] = month
-        rows["n_history_cities"] = history["region_id"].nunique()
-        rows["n_history_pois"] = len(history)
-        for name, default in POI_DEFAULTS.items():
-            rows[name] = _number(stats[name]).fillna(default) if name in stats else default
-        for name, default in TASTE_DEFAULTS.items():
-            rows[name] = _number(taste[name]).fillna(default)
-        if home_region is None:
-            rows.loc[rows["user_cat_visits"] > 0, "user_prior_travel_cat_visits"] = np.nan
-        if history.empty:
-            rows[list(OPTIONAL_FEATURES)] = np.nan
+        history = self._history(visited, destination)
+        rows = self._feature_rows(places, retrieval, history, month, home_region).assign(preferred=preferred_places)
         artifact = self._artifact
-        if artifact and artifact["format_version"] == 0:
-            rows[list(OPTIONAL_FEATURES)] = rows[list(OPTIONAL_FEATURES)].fillna(0)
-        numeric = rows.columns.drop("preferred")
-        rows = rows.astype({name: "float32" for name in numeric})
 
         mode = artifact.get("training", {}).get("retrieval_mode") if artifact else None
         if artifact and mode is None:

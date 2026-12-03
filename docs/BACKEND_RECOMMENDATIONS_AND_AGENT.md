@@ -2,6 +2,13 @@
 
 The website gets ranked places from FastAPI. The feedback agent sits above the same recommendation service. Votes are pending local preferences; only an explicit **Generate itinerary / Update itinerary** action submits them for interpretation. Browsing reuses the last accepted adjustments without calling Gemini. The initial implementation uses the existing sample catalog; real model serving is a separate integration.
 
+The local hybrid planner additionally collects `dest_month` and `home_region_id`.
+They are passed unchanged to inference and signed into accepted feedback context.
+An actual change to month or canonical home region resets the feedback session,
+just as changing destination/history does. Opening an unchanged editor preserves
+feedback; a token from a different month/home is rejected even if its session ID
+was reused. See [local hybrid setup](LOCAL_HYBRID.md).
+
 This document defines the required behavior for PRs #13–#15, rather than claiming every part is already implemented. It supersedes the earlier vote-triggered Gemini calls and viewport-triggered feedback resets.
 
 The workflow produces a list of places. The **Build itinerary** dialog does not collect dates, durations, free-text constraints, or routes. It does not calculate distances or generate a day-by-day schedule.
@@ -67,6 +74,14 @@ The UI instead sends a destination region and selected past-place IDs. Connectin
 - Hydrates coordinates, names, and categories from the catalog; exposes actual SHAP evidence when available.
 
 The current model has no feedback-training loop. Session category adjustments initially modify base candidate ordering; they do not retrain LightGBM. On the real adapter, calibrate feedback weights against the model score scale rather than adding arbitrary fixture offsets to raw model scores. Keep the original model contributions separate from session adjustments in explanations.
+
+The model integration uses a per-request score scale: each category weight in
+[-1, 1] contributes at most one quarter of the candidate scores' interquartile
+spread. A degenerate spread uses the score range; fully tied scores use feedback
+to break ties. Cold-history requests use retrieval scores. The model's original
+scores and explanations remain unchanged. Explicit dislikes are excluded and
+accepted likes retain their anchors before viewport filtering and the top-ten
+limit. Positive affine changes to score units preserve the adjusted ordering.
 
 Model packages, feature data, indexes, and system libraries must be included in the serving environment before enabling that adapter. Render currently installs only `backend/requirements.txt`; committing a joblib file alone does not make inference available. The stub/agent release must not load the heavy ML stack or require Gold exports.
 

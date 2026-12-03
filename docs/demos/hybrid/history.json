@@ -1,0 +1,27 @@
+[
+  {
+    "id": "foursquare:4d52bfb4e02754813108b8b6",
+    "name": "Gunnersbury Park",
+    "category": "schema:Park"
+  },
+  {
+    "id": "foursquare:4b7ffcd1f964a520e94830e3",
+    "name": "Kensington Gardens",
+    "category": "schema:Park"
+  },
+  {
+    "id": "foursquare:4ae2d9f8f964a5208d8f21e3",
+    "name": "Victoria and Albert Museum",
+    "category": "schema:Museum"
+  },
+  {
+    "id": "foursquare:4ac518d2f964a5203da720e3",
+    "name": "The British Museum",
+    "category": "schema:Museum"
+  },
+  {
+    "id": "foursquare:4ac518cdf964a520e6a520e3",
+    "name": "The National Gallery",
+    "category": "schema:ArtGallery"
+  }
+]

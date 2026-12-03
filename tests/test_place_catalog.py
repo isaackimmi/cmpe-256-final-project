@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from backend.main import app
-from backend.place_catalog import build
+from backend.place_catalog import CatalogUnavailable, build, verify_source
 
 
 def write_source(path: Path, duplicate=False):
@@ -49,6 +49,15 @@ def test_build_preserves_real_ids_and_filters_ineligible_places(catalog):
             ('p-alpha-1',), ('p-alpha-2',), ('p-cafe',), ('p-museum',), ('p-percent',)]
         assert con.execute("SELECT name,region_id,category FROM places WHERE id='p-museum'").fetchone() == (
             '東京美術館', 'Q1490', 'schema:Museum')
+
+
+def test_serving_snapshot_check_rejects_a_mismatched_search_catalog(catalog):
+    source, output, _ = catalog
+    verify_source(source)
+    with sqlite3.connect(output) as con:
+        con.execute("UPDATE places SET region_id='Q84' WHERE id='p-museum'")
+    with pytest.raises(CatalogUnavailable, match="differs from"):
+        verify_source(source)
 
 
 @pytest.mark.parametrize('query,expected', [

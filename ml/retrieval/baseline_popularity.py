@@ -20,6 +20,20 @@ from ml.config import DATA_GOLD_DIR, DEFAULT_TOP_K, PREDS_DIR
 from ml.features.popularity import create_training_poi_counts
 
 
+CITY_POPULARITY_SQL = """
+    SELECT region_id AS dest_region_id, poi_id,
+        CAST(train_tourist_visits AS DOUBLE)
+            + 0.05 * LN(1.0 + google_num_reviews)
+            + 0.01 * COALESCE(google_rating, 3.98) AS stage1_score,
+        ROW_NUMBER() OVER (
+            PARTITION BY region_id
+            ORDER BY train_tourist_visits DESC, google_num_reviews DESC, checkins DESC, poi_id ASC
+        ) AS stage1_rank
+    FROM poi_priors
+    WHERE is_recommendable = TRUE
+"""
+
+
 def run_popularity_baseline(val_fold: int = 0, top_k: int = DEFAULT_TOP_K, all_folds_for_training: bool = True) -> None:
     t0 = time.perf_counter()
     PREDS_DIR.mkdir(parents=True, exist_ok=True)
@@ -42,25 +56,20 @@ def run_popularity_baseline(val_fold: int = 0, top_k: int = DEFAULT_TOP_K, all_f
             WHERE fold != {val_fold}
             GROUP BY poi_id
         ),
-        scored AS (
+        poi_priors AS (
             SELECT
-                p.region_id AS dest_region_id,
+                p.region_id,
                 p.poi_id,
-                CAST(COALESCE(tp.train_tourist_visits, 0) AS DOUBLE)
-                    + 0.05 * LN(1.0 + p.google_num_reviews)
-                    + 0.01 * COALESCE(p.google_rating, 3.98) AS stage1_score,
-                ROW_NUMBER() OVER (
-                    PARTITION BY p.region_id
-                    ORDER BY COALESCE(tp.train_tourist_visits, 0) DESC,
-                             p.google_num_reviews DESC,
-                             COALESCE(pc.checkins, 0) DESC,
-                             p.poi_id ASC
-                ) AS stage1_rank
+                p.google_num_reviews,
+                p.google_rating,
+                p.is_recommendable,
+                COALESCE(tp.train_tourist_visits, 0) AS train_tourist_visits,
+                COALESCE(pc.checkins, 0) AS checkins
             FROM '{pois_path}' p
             LEFT JOIN train_pop tp ON p.poi_id = tp.poi_id
             LEFT JOIN training_poi_counts pc ON p.poi_id = pc.poi_id
-            WHERE p.is_recommendable = TRUE
-        )
+        ),
+        scored AS ({CITY_POPULARITY_SQL})
         SELECT dest_region_id, poi_id, stage1_score, stage1_rank
         FROM scored
         WHERE stage1_rank <= {top_k};

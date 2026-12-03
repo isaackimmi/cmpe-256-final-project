@@ -181,6 +181,37 @@ def test_rejects_gold_tables_from_an_inconsistent_split(ranking_data, filename, 
         train_ranker.load_joined_matrix(path, 0, gold_dir=gold)
 
 
+def test_unrecommendable_targets_require_explicit_opt_in(ranking_data):
+    gold, path, _ = ranking_data
+    cleaned = "fixture-poi-cleaned"
+    catalog = pd.read_parquet(gold / "pois_clean.parquet")
+    pd.concat([catalog, catalog.iloc[[0]].assign(poi_id=cleaned, is_recommendable=False)]).to_parquet(
+        gold / "pois_clean.parquet", index=False)
+    stats = pd.read_parquet(gold / "feat_poi_stats_fold0.parquet")
+    pd.concat([stats, stats.iloc[[0]].assign(poi_id=cleaned, train_tourist_visits=0, log_train_tourist_visits=0.0)]).to_parquet(
+        gold / "feat_poi_stats_fold0.parquet", index=False)
+    targets = pd.read_parquet(gold / "trip_targets_exploded.parquet")
+    pd.concat([targets, pd.DataFrame([{"trip_id": 14, "fold": 0, "poi_id": cleaned}])]).to_parquet(
+        gold / "trip_targets_exploded.parquet", index=False)
+    trips = pd.read_parquet(gold / "trips_multicity.parquet")
+    trips.loc[trips["trip_id"] == 14, "n_target_pois"] = 2
+    trips.to_parquet(gold / "trips_multicity.parquet", index=False)
+
+    with pytest.raises(ValueError, match="Gold targets have an invalid fold"):
+        with train_ranker._prepare_ranking_data(path, 0, None, gold):
+            pass
+    with train_ranker._prepare_ranking_data(path, 0, None, gold, allow_unrecommendable_targets=True) as (*_, audit):
+        assert audit["evaluation"]["gold_trips"] == 4
+
+    # Every other target check still applies with the opt-in.
+    targets = pd.read_parquet(gold / "trip_targets_exploded.parquet")
+    targets.loc[targets["poi_id"] == cleaned, "fold"] = 3
+    targets.to_parquet(gold / "trip_targets_exploded.parquet", index=False)
+    with pytest.raises(ValueError, match="Gold targets have an invalid fold"):
+        with train_ranker._prepare_ranking_data(path, 0, None, gold, allow_unrecommendable_targets=True):
+            pass
+
+
 def test_rejects_duplicate_feature_keys(ranking_data):
     gold, path, _ = ranking_data
     tastes = gold / "feat_user_locality_taste.parquet"

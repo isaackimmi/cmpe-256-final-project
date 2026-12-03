@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import hashlib
 from pathlib import Path
 
 import duckdb
 import pandas as pd
 
 from ml.config import N_FOLDS
+from ml.serving_assets import sha256_file
 
 
 CONTEXT_FEATURES = ("dest_month", "n_history_cities", "n_history_pois")
@@ -46,6 +46,19 @@ FEATURE_COLS = [
     }],
     *[name for name in TASTE_DEFAULTS if name != "was_available_in_history"],
 ]
+# Opt-in within-trip percentile ranks (LambdaRank compares items within a trip). Derived from SQL-built
+# source columns by add_relative_features, the single implementation used for fitting and serving.
+RELATIVE_SOURCES = {
+    "pct_sem_sim_top3": "sem_sim_top3",
+    "pct_sem_sim_max": "sem_sim_max",
+    "pct_two_tower_score": "two_tower_score",
+    "pct_user_cat_share": "user_cat_share",
+}
+RELATIVE_FEATURES = tuple(RELATIVE_SOURCES)
+RELATIVE_DEFINITION = (
+    "within-trip percentile rank of the source column over the scored candidate pool: pandas "
+    "rank(method='average', pct=True) on float32 values; a missing source stays missing"
+)
 CANDIDATE_SCHEMA_VERSION = 1
 SEMANTIC_WEIGHTS = {"sem_sim_mean": 0.5, "sem_sim_top3": 0.5}
 PREPROCESSING = {
@@ -58,11 +71,6 @@ INTEGER_TYPES = {
     "TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT",
     "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT", "UHUGEINT",
 }
-
-
-def sha256_file(path: Path) -> str:
-    with path.open("rb") as source:
-        return hashlib.file_digest(source, "sha256").hexdigest()
 
 
 def feature_paths(gold_dir: Path, val_fold: int) -> dict[str, Path]:
@@ -232,6 +240,30 @@ def audit_candidates(
         raise ValueError("No candidates found.")
 
 
+def source_features(feature_cols: list[str]) -> list[str]:
+    """Columns built in SQL for these model features (relative features are replaced by their sources)."""
+    columns: list[str] = []
+    for name in feature_cols:
+        source = RELATIVE_SOURCES.get(name, name)
+        if source not in columns:
+            columns.append(source)
+    return columns
+
+
+def add_relative_features(frame: pd.DataFrame, feature_cols: list[str], group: str | None = "trip_id") -> pd.DataFrame:
+    """Add the requested within-trip percentile features; group=None treats the frame as one trip."""
+    wanted = [name for name in feature_cols if name in RELATIVE_SOURCES]
+    if not wanted:
+        return frame
+    frame = frame.copy()
+    for name in wanted:
+        source = frame[RELATIVE_SOURCES[name]].astype("float32").astype("float64")
+        ranked = (source.groupby(frame[group], sort=False) if group is not None else source).rank(
+            method="average", pct=True)
+        frame[name] = ranked.astype("float32")
+    return frame
+
+
 def matrix_query(
     schema: dict[str, str],
     feature_cols: list[str],
@@ -270,7 +302,7 @@ def matrix_query(
         expressions["log_train_tourist_visits"] = (
             "LN(1.0 + GREATEST(COALESCE(ps.train_tourist_visits, 0) - COALESCE(u.n_visits, 0), 0))"
         )
-    columns = ", ".join(f"CAST({expressions[name]} AS FLOAT) AS {name}" for name in feature_cols)
+    columns = ", ".join(f"CAST({expressions[name]} AS FLOAT) AS {name}" for name in source_features(feature_cols))
     baseline = ", c.stage1_score::DOUBLE AS baseline_score" if include_baseline else ""
     return f"""
         SELECT c.trip_id::BIGINT AS trip_id, c.poi_id {label}{baseline}, {columns}
@@ -292,7 +324,8 @@ def assemble_matrix(
     legacy_imputation: bool = False,
     exclude_training_user: bool = False,
 ) -> pd.DataFrame:
-    return con.execute(matrix_query(
+    matrix = con.execute(matrix_query(
         schema, feature_cols, selected_trips=selected_trips, legacy_imputation=legacy_imputation,
         exclude_training_user=exclude_training_user,
     )).df()
+    return add_relative_features(matrix, feature_cols)

@@ -20,6 +20,17 @@ DEFAULT_SOURCE = ROOT / "data" / "gold" / "pois_clean.parquet"
 DEFAULT_DATABASE = ROOT / "data" / "backend" / "places.sqlite"
 logger = logging.getLogger(__name__)
 
+ELIGIBLE_POIS_SQL = """
+    SELECT poi_id, name, region_id, city_name, venue_schema, CAST(lon AS DOUBLE), CAST(lat AS DOUBLE)
+    FROM read_parquet(?)
+    WHERE is_recommendable = TRUE
+        AND NULLIF(TRIM(poi_id), '') IS NOT NULL
+        AND NULLIF(TRIM(name), '') IS NOT NULL
+        AND NULLIF(TRIM(region_id), '') IS NOT NULL
+        AND isfinite(lat) AND lat BETWEEN -90 AND 90
+        AND isfinite(lon) AND lon BETWEEN -180 AND 180
+"""
+
 
 class CatalogUnavailable(RuntimeError):
     pass
@@ -62,6 +73,30 @@ def search(params: SearchParams) -> SearchPage[Place]:
     return SearchPage(items=items, next_offset=params.offset + params.limit if len(rows) > params.limit else None)
 
 
+def verify_source(source: Path) -> None:
+    """Check that autocomplete was built from the serving bundle's cleaned POIs."""
+    import duckdb
+
+    database = database_path()
+    try:
+        with duckdb.connect() as raw, closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+            model_rows = raw.execute(ELIGIBLE_POIS_SQL + " ORDER BY poi_id", [str(source)])
+            search_rows = db.execute(
+                "SELECT id, name, region_id, locality, category, lng, lat FROM places ORDER BY id"
+            )
+            while batch := model_rows.fetchmany(10_000):
+                if batch != search_rows.fetchmany(10_000):
+                    break
+            else:
+                if search_rows.fetchone() is None:
+                    return
+    except (sqlite3.Error, duckdb.Error) as error:
+        raise CatalogUnavailable(f"Cannot verify past-place database {database} against {source}: {error}") from error
+    raise CatalogUnavailable(
+        f"Past-place database {database} differs from {source}. Build it from the matching cleaned POI snapshot."
+    )
+
+
 def build(source: Path = DEFAULT_SOURCE, output: Path = DEFAULT_DATABASE) -> dict:
     """Export eligible POIs atomically. DuckDB is needed only for this offline step."""
     import duckdb
@@ -88,16 +123,7 @@ def build(source: Path = DEFAULT_SOURCE, output: Path = DEFAULT_DATABASE) -> dic
                 );
                 CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
             """)
-            cursor = raw.execute("""
-                SELECT poi_id, name, region_id, city_name, venue_schema, CAST(lon AS DOUBLE), CAST(lat AS DOUBLE)
-                FROM read_parquet(?)
-                WHERE is_recommendable = TRUE
-                    AND NULLIF(TRIM(poi_id), '') IS NOT NULL
-                    AND NULLIF(TRIM(name), '') IS NOT NULL
-                    AND NULLIF(TRIM(region_id), '') IS NOT NULL
-                    AND isfinite(lat) AND lat BETWEEN -90 AND 90
-                    AND isfinite(lon) AND lon BETWEEN -180 AND 180
-            """, [str(source)])
+            cursor = raw.execute(ELIGIBLE_POIS_SQL, [str(source)])
             count = 0
             while batch := cursor.fetchmany(10_000):
                 db.executemany("INSERT INTO places VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", [

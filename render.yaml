@@ -4,9 +4,9 @@ services:
     runtime: python
     plan: free
     rootDir: backend
-    buildCommand: pip install -r requirements.txt && cd .. && python -m backend.install_place_catalog
+    buildCommand: pip install -r requirements.txt && cd .. && python -m backend.install_place_catalog && python -m backend.install_model_bundle
     startCommand: uvicorn --app-dir .. backend.main:app --host 0.0.0.0 --port $PORT
-    healthCheckPath: /health
+    healthCheckPath: /ready
     envVars:
       - key: ITINERARY_SIGNING_KEY
         generateValue: true

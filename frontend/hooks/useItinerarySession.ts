@@ -9,7 +9,7 @@ import type { Bounds, FeedbackRequest, FeedbackResponse, Recommendation, Recomme
 
 interface Session {
   id: string;
-  trip: Pick<RecommendationRequest, "tripworld_region_id" | "visited_place_ids">;
+  trip: Pick<RecommendationRequest, "tripworld_region_id" | "visited_place_ids" | "dest_month" | "home_region_id">;
   votes: Record<string, Vote>;
   acceptedVotes: Record<string, Vote>;
   names: Record<string, string>;

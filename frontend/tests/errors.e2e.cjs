@@ -31,7 +31,7 @@ const pause = page => output ? page.waitForTimeout(1500) : Promise.resolve();
       let paging = false;
       await page.route('**/api/**', async route => {
         const url = new URL(route.request().url());
-        const task = url.pathname.includes('destinations') ? 'destinations'
+        const task = url.pathname.includes('home-regions') ? 'homes' : url.pathname.includes('destinations') ? 'destinations'
           : url.pathname.includes('places') ? 'places'
           : url.pathname.includes('feedback') ? 'feedback' : 'recommendations';
         counts[task] = (counts[task] || 0) + 1;
@@ -39,7 +39,8 @@ const pause = page => output ? page.waitForTimeout(1500) : Promise.resolve();
         if (task === 'places' && failure.sample && url.searchParams.get('q') === 'coffee') status = 503;
         if (task === 'places' && paging && url.searchParams.get('offset') === '20') status = failure.pagination ? 503 : 200;
         let data;
-        if (task === 'destinations') data = { items: url.searchParams.get('q') === 'nothing' ? [] : [destination], next_offset: null };
+        if (task === 'homes') { status = 200; data = { items: [{ id: 'Q84', name: 'London', country: 'UK' }], next_offset: null }; }
+        else if (task === 'destinations') data = { items: url.searchParams.get('q') === 'nothing' ? [] : [destination], next_offset: null };
         else if (task === 'places') data = { items: paging
           ? Array.from({ length: 20 }, (_, i) => ({ ...place, id: `paged-${url.searchParams.get('offset')}-${i}`, name: `Cafe ${i}` })) : [place],
           next_offset: paging && url.searchParams.get('offset') === '0' ? 20 : null };
@@ -111,6 +112,10 @@ const pause = page => output ? page.waitForTimeout(1500) : Promise.resolve();
       await page.waitForFunction(() => document.querySelectorAll('[cmdk-item]').length === 40);
       await places.fill('');
       await places.press('Escape');
+      await page.getByRole('combobox', { name: 'Travel month' }).click();
+      await page.getByRole('option', { name: 'June', exact: true }).click();
+      await page.getByRole('combobox', { name: 'Home region', exact: true }).fill('London');
+      await page.getByRole('option').filter({ hasText: 'London' }).click();
       await button(page, 'Find places').click();
       await toast(page, 'load recommendations').waitFor();
       await pause(page);

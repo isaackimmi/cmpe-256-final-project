@@ -21,18 +21,19 @@ async function findSample<T extends { id: string }>(
 
 export function useDemoTrip() {
   return useQuery({
-    queryKey: ["optional-sample-trip", "real-catalogs"],
+    queryKey: ["optional-sample-trip", "cleaned-poi-ids"],
     enabled: false,
     retry: false,
     staleTime: Infinity,
     queryFn: async ({ signal }) => {
-      const [destination, coffee, museum] = await Promise.all([
+      const [destination, park, gardens, home] = await Promise.all([
         findSample<Destination>("destinations", "Kyoto", "Q35765", signal),
-        findSample<Place>("places", "coffee", null, signal),
-        findSample<Place>("places", "museum", null, signal),
+        findSample<Place>("places", "Gunnersbury Park", "foursquare:4d52bfb4e02754813108b8b6", signal),
+        findSample<Place>("places", "Kensington Gardens", "foursquare:4b7ffcd1f964a520e94830e3", signal),
+        findSample<Destination>("destinations", "London", "Q84", signal),
       ]);
-      if (!destination || !coffee || !museum) throw new Error("Sample places unavailable");
-      return { destination, visited: [coffee, museum] };
+      if (!destination || !park || !gardens || !home) throw new Error("Sample places unavailable");
+      return { destination, visited: [park, gardens], home, month: 6 };
     },
   });
 }
