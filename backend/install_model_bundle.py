@@ -7,6 +7,7 @@ directory; interrupted or invalid downloads preserve the prior release.
 """
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
@@ -91,16 +92,24 @@ def install(url: str, checksum: str, root: Path = ROOT) -> Path:
     return root / "current"
 
 
-def main() -> None:
+def main(*, required: bool = False) -> None:
     url = os.getenv("TRIPWORLD_MODEL_BUNDLE_URL")
     checksum = os.getenv("TRIPWORLD_MODEL_BUNDLE_SHA256")
     if bool(url) != bool(checksum):
         raise ValueError("Set both TRIPWORLD_MODEL_BUNDLE_URL and TRIPWORLD_MODEL_BUNDLE_SHA256.")
     if url:
         install(url, checksum)
+    elif required:
+        raise ValueError(
+            "Render needs a recommendation model before startup. Set both "
+            "TRIPWORLD_MODEL_BUNDLE_URL and TRIPWORLD_MODEL_BUNDLE_SHA256 in the service environment; "
+            "the place-search database is a separate artifact."
+        )
     else:
         print("No model download configured. Provision custom model paths or set the bundle URL/checksum; /ready verifies availability.")
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--required", action="store_true", help="Fail the deployment build when no model download is configured.")
+    main(required=parser.parse_args().required)

@@ -5,6 +5,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const URL = process.env.QA_BASE_URL || 'http://127.0.0.1:3142';
 const OUT = process.env.QA_OUTPUT_DIR || '/tmp/tripworld-buddy-ui-qa';
+const FIXTURE_API = process.env.QA_FIXTURE_API === '1';
+// CI-only fabricated catalog/ranking: tests the browser/session contract, not model quality.
+const FIXTURE_RESULTS = { model_version: 'ci-fixture', results: Array.from({ length: 10 }, (_, i) => ({
+  id: `ci-stop-${i}`, name: `Sample place ${i + 1}`, category: ['Park', 'Museum', 'Shrine'][i % 3],
+  locality: 'Kyoto', tripworld_region_id: 'Q35765', lat: 35 + i * 0.001, lng: 135.76,
+  rank: i + 1, explanation: 'Synthetic recommendation for browser contract checks.',
+})) };
 const LEGACY_NOTE = 'An earlier verbose response that should stay available without overwhelming the day plan. '.repeat(8);
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -17,6 +24,18 @@ fs.mkdirSync(OUT, { recursive: true });
       const page = await context.newPage();
       const requests = [], releases = [];
       let initial, failNext = false;
+      if (FIXTURE_API) {
+        for (const catalog of ['destinations', 'places', 'home-regions']) {
+          await page.route(`**/api/${catalog}/search*`, route => {
+            const q = new globalThis.URL(route.request().url()).searchParams.get('q');
+            const item = catalog === 'places' ? {
+              id: q === 'Gunnersbury Park' ? 'foursquare:4d52bfb4e02754813108b8b6' : 'foursquare:4b7ffcd1f964a520e94830e3',
+              name: q, tripworld_region_id: 'Q84', lat: 51.5, lng: -0.2, category: 'Park',
+            } : { id: q === 'London' ? 'Q84' : 'Q35765', name: q, country: q === 'London' ? 'UK' : 'Japan' };
+            return route.fulfill({ json: { items: [item], next_offset: null } });
+          });
+        }
+      }
       await page.route('**/api/agent/chat', async route => {
         const req = route.request().postDataJSON();
         const call = requests.length;
@@ -42,6 +61,10 @@ fs.mkdirSync(OUT, { recursive: true });
       // Backend tests cover real token reuse; these intentionally fake tokens.
       await page.route('**/api/recommendations', async route => {
         if (route.request().postDataJSON().accepted_context) return route.fulfill({ json: initial });
+        if (FIXTURE_API) {
+          initial = FIXTURE_RESULTS;
+          return route.fulfill({ json: initial });
+        }
         const response = await route.fetch();
         initial = await response.json();
         return route.fulfill({ response });

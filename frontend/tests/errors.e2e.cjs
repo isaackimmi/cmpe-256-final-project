@@ -16,7 +16,7 @@ const toast = (page, text) => page.locator('[data-toast]').filter({ hasText: tex
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const pause = page => output ? page.waitForTimeout(1500) : Promise.resolve();
 (async () => {
-  const browser = await chromium.launch({ executablePath: process.env.QA_CHROMIUM || '/usr/bin/chromium', headless: true, args: ['--no-sandbox'] });
+  const browser = await chromium.launch({ ...(process.env.QA_CHROMIUM ? { executablePath: process.env.QA_CHROMIUM } : {}), headless: true, args: ['--no-sandbox'] });
   try {
     for (const mobile of [false, true]) {
       const label = mobile ? 'mobile' : 'desktop';
@@ -33,7 +33,7 @@ const pause = page => output ? page.waitForTimeout(1500) : Promise.resolve();
         const url = new URL(route.request().url());
         const task = url.pathname.includes('home-regions') ? 'homes' : url.pathname.includes('destinations') ? 'destinations'
           : url.pathname.includes('places') ? 'places'
-          : url.pathname.includes('feedback') ? 'feedback' : 'recommendations';
+          : url.pathname.includes('agent/') ? 'feedback' : 'recommendations';
         counts[task] = (counts[task] || 0) + 1;
         let status = failure[task] ? 503 : 200;
         if (task === 'places' && failure.sample && url.searchParams.get('q') === 'coffee') status = 503;
@@ -44,7 +44,7 @@ const pause = page => output ? page.waitForTimeout(1500) : Promise.resolve();
         else if (task === 'places') data = { items: paging
           ? Array.from({ length: 20 }, (_, i) => ({ ...place, id: `paged-${url.searchParams.get('offset')}-${i}`, name: `Cafe ${i}` })) : [place],
           next_offset: paging && url.searchParams.get('offset') === '0' ? 20 : null };
-        else if (task === 'feedback') data = { ...response, accepted_context: 'qa-context', added_place_ids: [], removed_place_ids: [], update_summary: 'Preferences applied.' };
+        else if (task === 'feedback') data = { ...response, accepted_context: 'qa-context', added_place_ids: [], removed_place_ids: [], update_summary: 'Preferences applied.', title: 'A day in Kyoto', message: 'A museum to explore.', stops: [{ ...result, day: 1, period: 'Morning', description: 'A museum to explore at your own pace.' }] };
         else data = response;
         await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(status === 200 ? data : { detail: secret }) });
       });
@@ -114,6 +114,10 @@ const pause = page => output ? page.waitForTimeout(1500) : Promise.resolve();
       await places.press('Escape');
       await page.getByRole('combobox', { name: 'Travel month' }).click();
       await page.getByRole('option', { name: 'June', exact: true }).click();
+      await page.getByRole('combobox', { name: 'Travel month', exact: true }).evaluate(el => new Promise(resolve => {
+        if (document.activeElement === el) return resolve();
+        el.addEventListener('focus', resolve, { once: true });
+      }));
       await page.getByRole('combobox', { name: 'Home region', exact: true }).fill('London');
       await page.getByRole('option').filter({ hasText: 'London' }).click();
       await button(page, 'Find places').click();
@@ -137,20 +141,27 @@ const pause = page => output ? page.waitForTimeout(1500) : Promise.resolve();
       await page.waitForFunction(() => !document.querySelector('[data-toast]'));
       await button(page, 'Build itinerary').click();
       const dialog = page.getByRole('dialog');
-      const like = dialog.getByRole('radiogroup', { name: 'Rate Kyoto Museum', exact: true }).getByRole('radio', { name: 'Like', exact: true });
-      await like.click();
-      const before = counts.feedback || 0;
-      await button(dialog, 'Generate itinerary').click();
       await dialog.getByRole('alert').waitFor();
-      assert.equal(counts.feedback - before, 1, 'feedback must not automatically retry');
-      assert.equal(await like.getAttribute('aria-checked'), 'true');
-      assert((await dialog.getByRole('alert').innerText()).includes('try again'));
+      assert.equal(counts.feedback, 1, 'initial generation must not automatically retry');
+      assert.equal(await dialog.getByRole('article').count(), 0);
       await pause(page);
       failure.feedback = false;
       await button(dialog, 'Retry').click();
-      await dialog.getByText('Kept', { exact: true }).waitFor();
+      const like = button(dialog, 'Like Kyoto Museum');
+      await like.waitFor();
+      await like.click();
+      failure.feedback = true;
+      const before = counts.feedback;
+      await button(dialog, 'Update plan').click();
+      await dialog.getByRole('alert').waitFor();
+      assert.equal(counts.feedback - before, 1, 'feedback must not automatically retry');
+      assert.equal(await like.getAttribute('aria-pressed'), 'true');
+      assert((await dialog.getByRole('alert').innerText()).includes('try again'));
+      failure.feedback = false;
+      await button(dialog, 'Retry').click();
+      await dialog.getByText('Favorite kept', { exact: true }).waitFor();
       await pause(page);
-      await button(dialog, 'Close').click();
+      await button(dialog, 'Close itinerary').click();
       await context.setOffline(true);
       await toast(page, 'offline').waitFor();
       await pause(page);

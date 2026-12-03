@@ -57,8 +57,8 @@ the endpoint still serves the bundled destination catalog.
 The four-file automatic deployment package below covers the popularity path;
 the hybrid local run uses its additional embedding/checkpoint files directly.
 
-The Render build and local launcher can install a versioned model archive before
-startup. Set **both** `TRIPWORLD_MODEL_BUNDLE_URL` (an HTTPS download URL) and
+The Render build requires a versioned model archive before startup; local setup
+keeps model installation optional so catalog-only development remains available. Set **both** `TRIPWORLD_MODEL_BUNDLE_URL` (an HTTPS download URL) and
 `TRIPWORLD_MODEL_BUNDLE_SHA256` (the independently verified archive checksum).
 These are deployment settings, not Gemini credentials. The archive is downloaded,
 verified, safely staged, and selected atomically under `data/model-serving/current`.
@@ -97,7 +97,22 @@ recorded in the integration report. [Backend integration report](../ml/ranking/i
 retrieval version, and destination coverage. Missing assets or inference errors
 return 503. The Render Blueprint uses `/ready` so a search-only process cannot
 be mistaken for a working recommender deployment. Next.js exposes `/api/ready`.
-Provision and verify the bundle **before deploying this PR**.
+Provision and verify the bundle before deploying. The Render build runs
+`python -m backend.install_model_bundle --required` before the catalog download,
+so missing model settings produce a specific build error instead of a startup
+that repeatedly fails `/ready`.
+
+The Blueprint declares both bundle variables with `sync: false`. For an existing
+Render service, set them in its **Environment** page: adding `sync: false` to a
+Blueprint does not populate settings on an already-created service. Re-deploy,
+then require `/ready` to return HTTP 200 and the expected real model version.
+Installing `places.sqlite` alone cannot satisfy readiness. Keep `/ready` as the
+health check; switching to `/health` would conceal missing recommendation models.
+
+The local hybrid Two-Tower bundle is a different format and needs additional
+embeddings, checkpoint, PyTorch and explicit hybrid paths. Do not upload that
+archive to the four-file installer or silently substitute a popularity model.
+The deployment owner must select and host a compatible, approved release.
 
 The earlier audit measured a 1.3 GiB startup peak, exceeding Render's free 512 MiB
 plan. The loader now retains compact Arrow strings and avoids a duplicate POI-ID
