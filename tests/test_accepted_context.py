@@ -1,21 +1,20 @@
 import time
+from dataclasses import replace
 from unittest import TestCase
 from unittest.mock import patch
 
 from fastapi import HTTPException
-from fastapi.testclient import TestClient
-
-from backend.main import app
 from backend.schemas.recommendations import RecommendationRequest
 from backend.services.accepted_context import read_context, sign_context
-from backend.services.recommendations import get_candidates
+from backend.services.recommendations import RecommendationService
+from backend_fixtures import mocked_model_client
 
 
 class AcceptedContextTests(TestCase):
     def setUp(self):
         key = patch.dict('os.environ', {'ITINERARY_SIGNING_KEY': 'unit-test-only-signing-secret-32-bytes'})
         key.start(); self.addCleanup(key.stop)
-        self.client = TestClient(app); self.addCleanup(self.client.close)
+        self.client = self.enterContext(mocked_model_client())
         self.base = dict(session_id='session-a', tripworld_region_id='Q35765',
                          visited_place_ids=['a1-mamas', 'a1-golf'])
         self.payload = dict(**self.base, current_place_ids=['a1-kyocera', 'demo-market', 'demo-garden', 'a1-weekenders'],
@@ -64,13 +63,32 @@ class AcceptedContextTests(TestCase):
     def test_expired_token_requires_explicit_generation_to_renew(self):
         token = self.generate()['accepted_context']
         request = RecommendationRequest(**self.base, accepted_context=token)
-        context = read_context(request, get_candidates(request))
+        context = read_context(request)
         context.expires_at = int(time.time())-1
         expired = sign_context(context)
         self.assertEqual(self.client.post('/recommendations', json=dict(**self.base, accepted_context=expired)).status_code, 409)
         self.payload['accepted_context'] = expired
-        renewed = self.generate()['accepted_context']
+        with patch('backend.services.agent.interpret') as provider:
+            renewed = self.client.post('/agent/feedback', json=self.payload)
+            self.assertEqual(renewed.status_code, 200, renewed.text)
+            provider.assert_not_called()
+        renewed = renewed.json()['accepted_context']
+        self.assertNotEqual(renewed, expired)
         self.assertEqual(self.client.post('/recommendations', json=dict(**self.base, accepted_context=renewed)).status_code, 200)
+
+    def test_context_bound_to_retrieval_version_and_scores(self):
+        token = self.generate()['accepted_context']
+        service = self.client.app_state["recommendation_service"]
+        pool = service.get_candidates(RecommendationRequest(**self.base))
+        changed = replace(pool.candidates[0], raw_model_score=0.08)
+        for new_pool in (replace(pool, retrieval_version="next-retrieval"),
+                         replace(pool, candidates=(changed, *pool.candidates[1:]))):
+            with (patch.object(RecommendationService, 'get_candidates', return_value=new_pool),
+                  patch('backend.services.agent.interpret') as provider):
+                payload = {**self.base, 'accepted_context': token}
+                self.assertEqual(self.client.post('/recommendations', json=payload).status_code, 409)
+                self.assertEqual(self.client.post('/agent/feedback', json={**self.payload, **payload}).status_code, 409)
+                provider.assert_not_called()
 
     def test_missing_signing_key_fails_before_provider_but_plain_browsing_works(self):
         with patch.dict('os.environ', {'ITINERARY_SIGNING_KEY': ''}), patch('backend.services.agent.interpret') as provider:

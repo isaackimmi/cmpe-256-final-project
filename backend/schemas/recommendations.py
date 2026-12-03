@@ -1,5 +1,3 @@
-from typing import Literal
-
 from pydantic import AliasChoices, BaseModel, Field, model_validator
 
 from ..models import Place
@@ -16,12 +14,6 @@ class Bounds(BaseModel):
         if self.south > self.north:
             raise ValueError("south must be at or below north")
         return self
-
-    def contains(self, place: Place) -> bool:
-        in_range = self.west <= place.lng <= self.east
-        if self.west > self.east:
-            in_range = place.lng >= self.west or place.lng <= self.east
-        return in_range and self.south <= place.lat <= self.north
 
 
 class RecommendationRequest(BaseModel):
@@ -41,7 +33,5 @@ class Recommendation(Place):
 
 
 class RecommendationResponse(BaseModel):
-    # TODO(model-serving): Accept the loaded ranker artifact's version and pass it
-    # through both responses when a real scoring adapter replaces the fixture.
-    model_version: Literal["stub-v1"] = "stub-v1"
+    model_version: str
     results: list[Recommendation]

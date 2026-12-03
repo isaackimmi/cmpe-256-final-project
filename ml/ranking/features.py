@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import hashlib
 from pathlib import Path
 
 import duckdb
 import pandas as pd
 
 from ml.config import N_FOLDS
+from ml.serving_assets import sha256_file
 
 
 CONTEXT_FEATURES = ("dest_month", "n_history_cities", "n_history_pois")
@@ -58,11 +58,6 @@ INTEGER_TYPES = {
     "TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT",
     "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT", "UHUGEINT",
 }
-
-
-def sha256_file(path: Path) -> str:
-    with path.open("rb") as source:
-        return hashlib.file_digest(source, "sha256").hexdigest()
 
 
 def feature_paths(gold_dir: Path, val_fold: int) -> dict[str, Path]:

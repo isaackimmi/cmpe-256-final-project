@@ -18,7 +18,7 @@ Open [the API docs](http://127.0.0.1:8000/docs) to try an endpoint, or [the heal
 automatically. The compressed release is downloaded once, checked against the
 SHA-256 hashes and sizes in `artifacts/places.manifest.json`, and extracted to
 `data/backend/places.sqlite`. A matching cached database needs no download.
-No ML packages, manual upload, download URL setting, or persistent disk are needed.
+The database installer uses Python's standard library and the pinned manifest.
 Download/validation failures stop setup without replacing the previous database.
 
 For backend-only setup, run from the repository root:
@@ -41,9 +41,25 @@ The installer preserves that file and fails clearly if it is missing. It does
 not replace custom databases with the pinned release.
 
 The pinned release uses the merged cleaning/export rules and original Unicode
-names. It serves autocomplete only; this does not enable real model inference
-or change the recommendation service's history validation. See
-[release/build details](artifacts/PLACES.md).
+names. When a model bundle is configured, startup compares its cleaned POI
+projection with this database so autocomplete and scoring share IDs and place
+metadata. [Release/build details](artifacts/PLACES.md)
+
+## Model serving
+
+Set `TRIPWORLD_RANKER_RUN_DIR` to the directory containing the trusted
+`manifest.json` and `ranker.joblib`. Set `TRIPWORLD_GOLD_DIR` to that run's
+matching `pois_clean.parquet` and `feat_poi_stats_foldN.parquet` directory.
+Install `requirements.txt` on Python 3.12. The published past-place database
+or a matching custom one is also required.
+
+FastAPI loads the validated adapter once per worker. With absent, incompatible,
+or unsupported assets, recommendation and feedback requests return 503.
+`/health` checks HTTP liveness. The configured popularity and LightGBM diagnostic
+passed local serving tests. The production artifact and deployment checks are
+recorded in the integration report. [Backend integration report](../ml/ranking/integration/11_BACKEND_INTEGRATION_REPORT.md)
+
+## Itinerary feedback
 
 For dialog feedback, set `GEMINI_API_KEY` in the backend environment.
 `GEMINI_MODEL` defaults to `gemini-3.5-flash-lite`. Browsing requires no key.
@@ -82,14 +98,10 @@ or Japanese/Thai word segmentation are added. For `q=Kyoto`, the first item is:
 {"id":"Q35765","name":"Kyoto","country":"Japan","canonical_name":"Osaka","canonical_metro_label":"Osaka (Keihanshin)","matched_alias":"Kyoto"}
 ```
 
-The picker displays the alias and broader metro area. Past-place search uses the
-separately built cleaned-POI catalog described above; recommendations remain sample-backed. Kyoto/Osaka (`Q35765`) and London (`Q84`)
-have `stub-v1` sample results; other valid destination IDs return 503 until model
-integration is ready. Unknown IDs return 422. Catalog coverage is not model coverage.
-The shared service still validates visit history against sample POIs; connecting
-cleaned-POI history to ranking belongs to the model-serving adapter. With no
-past-place database, use **Start an empty trip** to browse destinations; past-place
-search remains unavailable until its separate database is provisioned.
+The picker displays the alias and broader metro area. Both recommendation
+endpoints accept these canonical IDs and validate visited IDs against the
+configured cleaned POI snapshot. With no past-place database, use **Start an
+empty trip** to browse destinations.
 
 `artifacts/tripworld_destinations.manifest.json` records source/checksum metadata;
 its `_purpose` field explains that it is not runtime configuration. The server
@@ -98,12 +110,11 @@ upstream documentation/scripts unchanged for redistribution; FastAPI never
 executes them. See [artifact notices](artifacts/README.md). Notebook/export tooling
 and detailed generated reports are kept separately from this runtime integration.
 
-Tests need only backend test dependencies, from the repository root:
+Run backend contract tests from the repository root:
 
 ```sh
 backend/.venv/bin/pip install -r backend/requirements-test.txt
-backend/.venv/bin/python -m unittest discover -s tests -p 'test_destination*.py' -v
-backend/.venv/bin/python -m unittest discover -s tests -p test_backend_contract.py -v
+backend/.venv/bin/python -m pytest tests/test_destination_api.py tests/test_backend_contract.py
 ```
 
 Source limitation: names and aliases reflect the pinned release, not all world

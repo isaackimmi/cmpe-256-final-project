@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from backend.destination_catalog import DEFAULT_DATABASE
 from backend.main import app
+from backend_fixtures import mocked_model_client
 
 
 class DestinationAPITests(unittest.TestCase):
@@ -85,40 +86,22 @@ class DestinationAPITests(unittest.TestCase):
         self.assertEqual(self.client.get('/destinations/search',params={'q':'  '}).json(),
                          self.client.get('/destinations/search').json())
 
-    def test_real_destination_validation_keeps_recommendations_explicitly_sample_only(self):
-        body = {'tripworld_region_id':'Q35765','visited_place_ids':['a1-mamas','a1-golf']}
-        response = self.client.post('/recommendations',json=body)
-        self.assertEqual(response.status_code,200)
-        self.assertEqual(response.json()['model_version'],'stub-v1')
-        self.assertEqual(len(response.json()['results']),4)
-        self.assertTrue(all(row['tripworld_region_id']=='Q35765' for row in response.json()['results']))
-        self.assertTrue(all(row['explanation'].startswith('Sample result:') for row in response.json()['results']))
+    def test_unknown_region_rejected_by_canonical_catalog(self):
+        body = {'tripworld_region_id':'Q35765','visited_place_ids':['foursquare:4d52bfb4e02754813108b8b6']}
         for region in ['demo-kyoto','Q-does-not-exist',"Q35765' OR 1=1 --"]:
             self.assertEqual(self.client.post('/recommendations',json=dict(body,tripworld_region_id=region)).status_code,422)
-        # Boston is a verified source destination; absence of a model is not an unknown ID
-        # or a claim that Boston has no places of interest.
-        unavailable = self.client.post('/recommendations',json=dict(body,tripworld_region_id='Q100'))
-        self.assertEqual(unavailable.status_code,503)
-        self.assertIn('not available',unavailable.json()['detail'])
-        self.assertEqual(self.client.post('/recommendations',json=dict(body,visited_place_ids=['invalid'])).status_code,422)
 
     @patch("backend.services.agent.interpret")
     def test_feedback_uses_real_destination_validation_before_provider(self, provider):
         body = {'session_id': 'catalog-integration', 'visited_place_ids': ['a1-mamas'],
                 'current_place_ids': [], 'feedback': []}
-        for region, status in [('demo-kyoto', 422), ('Q-does-not-exist', 422), ('Q100', 503)]:
-            with self.subTest(region=region):
-                response = self.client.post('/agent/feedback', json=dict(body, tripworld_region_id=region))
-                self.assertEqual(response.status_code, status, response.text)
+        destination = self.client.get('/destinations/search', params={'q': 'Boston'}).json()['items'][0]
+        with mocked_model_client() as client:
+            for region, status in [('demo-kyoto', 422), ('Q-does-not-exist', 422), (destination['id'], 503)]:
+                with self.subTest(region=region):
+                    response = client.post('/agent/feedback', json=dict(body, tripworld_region_id=region))
+                    self.assertEqual(response.status_code, status, response.text)
         provider.assert_not_called()
-
-    def test_london_search_selection_is_a_recommendation_destination(self):
-        destination = self.client.get('/destinations/search', params={'q': 'London United Kingdom'}).json()['items'][0]
-        response = self.client.post('/recommendations', json={
-            'tripworld_region_id': destination['id'], 'visited_place_ids': ['a1-mamas']})
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.json()['results']), 4)
-        self.assertTrue(all(row['tripworld_region_id'] == destination['id'] for row in response.json()['results']))
 
 
 class DestinationStartupTests(unittest.TestCase):

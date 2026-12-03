@@ -35,12 +35,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import seaborn as sns
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -274,7 +270,6 @@ def load_poi_workspace(
     pop_mix: float = 0.5,
 ) -> RetrievalWorkspace:
     """Load POI embeddings + leak-free POI stats and build contiguous per-city alias tables."""
-    t0 = time.perf_counter()
     emb_path = DATA_GOLD_DIR / "poi_embeddings.npy"
     idx_path = DATA_GOLD_DIR / "poi_embedding_ids.parquet"
     if not emb_path.exists() or not idx_path.exists():
@@ -282,10 +277,20 @@ def load_poi_workspace(
             f"Missing {emb_path}. Run `.venv/bin/python -m ml.retrieval.encode_pois_benchmark` first."
         )
 
-    all_poi_ids = pd.read_parquet(idx_path)["poi_id"].to_numpy()
-    all_poi_embs = np.load(emb_path).astype(np.float32)
+    return build_poi_workspace(
+        pd.read_parquet(idx_path)["poi_id"].to_numpy(), np.load(emb_path).astype(np.float32),
+        pd.read_parquet(DATA_GOLD_DIR / "feat_poi_stats.parquet"), schema_vocab=schema_vocab,
+        num_mean=num_mean, num_std=num_std, pop_alpha=pop_alpha, pop_mix=pop_mix,
+    )
 
-    stats_df = pd.read_parquet(DATA_GOLD_DIR / "feat_poi_stats.parquet")
+
+def build_poi_workspace(
+    all_poi_ids: np.ndarray, all_poi_embs: np.ndarray, stats_df: pd.DataFrame, *,
+    schema_vocab: list[str] | None = None, num_mean: np.ndarray | None = None, num_std: np.ndarray | None = None,
+    pop_alpha: float = 0.75, pop_mix: float = 0.5, build_sampler: bool = True,
+) -> RetrievalWorkspace:
+    """Prepare the same item inputs and city affordances for training and serving."""
+    t0 = time.perf_counter()
     # Align stats_df to all_poi_ids order
     poi_index = pd.Index(all_poi_ids, name="poi_id")
     stats_df = stats_df.set_index("poi_id").reindex(poi_index).reset_index()
@@ -299,7 +304,7 @@ def load_poi_workspace(
         unique_schemas = sorted(rec_df["venue_schema"].dropna().unique().tolist())
         schema_vocab = ["<UNK>"] + unique_schemas
     schema_to_id = {s: i for i, s in enumerate(schema_vocab)}
-    rec_schema_ids = rec_df["venue_schema"].map(lambda s: schema_to_id.get(s, 0)).to_numpy(dtype=np.int64)
+    rec_schema_ids = rec_df["venue_schema"].map(lambda s: schema_to_id.get(s, 0)).to_numpy(dtype=np.int64, copy=True)
 
     # Numeric features (leak-free from feat_poi_stats.parquet for val_fold=0)
     raw_train_visits = rec_df["train_tourist_visits"].fillna(0).to_numpy(dtype=np.float32)
@@ -358,6 +363,8 @@ def load_poi_workspace(
         mean_v = all_poi_embs[rec_all_idx[s:e]].mean(axis=0)
         city_affordance[cid] = mean_v / (np.linalg.norm(mean_v) + 1e-12)
 
+        if not build_sampler:
+            continue
         # Mixed negative proposal Q(p | c) = (1 - pop_mix)/M + pop_mix * pop_prob
         w_pop = np.power(raw_train_visits[s:e].astype(np.float64) + 1.0, pop_alpha)
         p_pop = w_pop / w_pop.sum()
@@ -399,6 +406,31 @@ def load_poi_workspace(
         schema_vocab=schema_vocab,
         schema_to_id=schema_to_id,
     )
+
+
+def normalize_history_features(
+    all_sum: np.ndarray, travel_sum: np.ndarray, categories: np.ndarray, has_travel: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    all_norms = np.linalg.norm(all_sum, axis=1, keepdims=True) + 1e-12
+    all_history = (all_sum / all_norms).astype(np.float16)
+    travel_norms = np.linalg.norm(travel_sum, axis=1, keepdims=True) + 1e-12
+    travel_history = np.where(
+        has_travel[:, None], travel_sum / travel_norms, all_history.astype(np.float32),
+    ).astype(np.float16)
+    category_totals = categories.sum(axis=1, keepdims=True) + 1e-12
+    category_profile = (categories / category_totals).astype(np.float16)
+    return all_history, travel_history, category_profile
+
+
+def query_context(
+    month: np.ndarray, history_cities: np.ndarray, history_pois: np.ndarray,
+    has_travel: np.ndarray, city_size: np.ndarray,
+) -> np.ndarray:
+    angle = 2.0 * np.pi * (month / 12.0)
+    return np.column_stack([
+        np.sin(angle), np.cos(angle), np.log1p(history_cities), np.log1p(history_pois),
+        has_travel, np.log1p(city_size),
+    ]).astype(np.float32)
 
 
 def compute_trip_user_features(
@@ -479,35 +511,21 @@ def compute_trip_user_features(
         weights = np.where(ih_c, 1.0, 2.0).astype(np.float32)
         np.add.at(u_schema, (tr_c, sc_c), weights)
 
-    u_all_np = u_all_sum.numpy()
-    u_all_norm = np.linalg.norm(u_all_np, axis=1, keepdims=True) + 1e-12
-    u_all_emb = (u_all_np / u_all_norm).astype(np.float16)
-
-    u_trv_np = u_trv_sum.numpy()
     has_trv = u_trv_cnt > 0
-    u_trv_norm = np.linalg.norm(u_trv_np, axis=1, keepdims=True) + 1e-12
-    u_travel_emb = np.where(has_trv[:, None], u_trv_np / u_trv_norm, u_all_emb.astype(np.float32)).astype(np.float16)
-
-    u_schema_sum = u_schema.sum(axis=1, keepdims=True) + 1e-12
-    u_schema_dist = (u_schema / u_schema_sum).astype(np.float16)
+    u_all_emb, u_travel_emb, u_schema_dist = normalize_history_features(
+        u_all_sum.numpy(), u_trv_sum.numpy(), u_schema, has_trv,
+    )
 
     dest_city_ids = np.array(
         [ws.city_to_id.get(r, -1) for r in trips_df["dest_region_id"].tolist()],
         dtype=np.int32,
     )
     dest_month = trips_df["dest_month"].fillna(6).to_numpy(dtype=np.float32)
-    ang = 2.0 * np.pi * (dest_month / 12.0)
     city_tot = np.where(dest_city_ids >= 0, ws.city_total_pois[np.maximum(dest_city_ids, 0)], 1.0)
-    ctx_num = np.column_stack(
-        [
-            np.sin(ang),
-            np.cos(ang),
-            np.log1p(trips_df["n_history_cities"].fillna(1).to_numpy(dtype=np.float32)),
-            np.log1p(trips_df["n_history_pois"].fillna(3).to_numpy(dtype=np.float32)),
-            has_trv.astype(np.float32),
-            np.log1p(city_tot),
-        ]
-    ).astype(np.float32)
+    ctx_num = query_context(
+        dest_month, trips_df["n_history_cities"].fillna(1).to_numpy(dtype=np.float32),
+        trips_df["n_history_pois"].fillna(3).to_numpy(dtype=np.float32), has_trv, city_tot,
+    )
 
     print(f"[User Features] Precomputed features for {n_trips:,} trips ({n_hist:,} history rows) in {time.perf_counter() - t0:.1f}s")
     return u_all_emb, u_travel_emb, u_schema_dist, dest_city_ids, ctx_num
@@ -710,6 +728,11 @@ def train_and_evaluate(
     out_dim: int = 128,
     top_k: int = DEFAULT_TOP_K,
 ) -> None:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import seaborn as sns
+
     torch.manual_seed(RANDOM_SEED)
     np.random.seed(RANDOM_SEED)
     rng = np.random.default_rng(RANDOM_SEED)

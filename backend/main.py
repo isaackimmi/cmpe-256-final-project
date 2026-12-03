@@ -5,15 +5,16 @@ from fastapi.exceptions import RequestValidationError
 
 from .destination_catalog import Catalog
 from .routes import agent, health, recommendations, search_destinations, search_places
+from .services.recommendations import RecommendationService
 from .validation import request_validation_error
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(_app: FastAPI):
     # Fail during startup instead of serving a silently empty/missing catalog.
-    with Catalog():
-        pass
-    yield
+    with Catalog() as catalog:
+        canonical_regions = catalog.region_ids()
+    yield {"recommendation_service": RecommendationService.from_environment(canonical_regions)}
 
 
 app = FastAPI(title="TripWorld API", lifespan=lifespan)

@@ -106,6 +106,9 @@ class Catalog:
         ).fetchone()
         return dict(row) if row else None
 
+    def region_ids(self) -> frozenset[str]:
+        return frozenset(row[0] for row in self.connection.execute("SELECT region_id FROM destinations"))
+
     def search_destinations(self, query: str, limit: int = 10) -> list[dict]:
         return self.search_page(query, limit=limit)["items"]
 

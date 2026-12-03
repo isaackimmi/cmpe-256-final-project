@@ -6,10 +6,11 @@ import time
 import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, TypeAdapter
+from starlette.concurrency import run_in_threadpool
 
 from ..schemas.agent import FeedbackRequest, FeedbackResponse
-from .recommendations import build_recommendations, filter_viewport, get_candidates, rank_candidates
-from .accepted_context import AcceptedContext, TOKEN_TTL, ensure_signing_configured, read_context, sign_context
+from .accepted_context import AcceptedContext, TOKEN_TTL, ensure_signing_configured, pool_digest, sign_context
+from .recommendations import RecommendationService, build_recommendations, rank_candidates
 
 
 class Adjustment(BaseModel):
@@ -49,9 +50,9 @@ async def interpret(votes: list[dict]) -> dict[str, float]:
         raise HTTPException(502, "Gemini returned invalid feedback. Please retry.") from None
 
 
-async def refine(request: FeedbackRequest) -> FeedbackResponse:
-    pool = get_candidates(request)
-    by_id = {p.id: p for p in pool}
+async def refine(request: FeedbackRequest, service: RecommendationService) -> FeedbackResponse:
+    pool, previous = await run_in_threadpool(service.prepare, request, allow_expired=True)
+    by_id = {p.place["id"]: p.place for p in pool.candidates}
     current = request.current_place_ids
     votes = {v.place_id: v.vote for v in request.feedback}
     if (len(set(current)) != len(current) or len(votes) != len(request.feedback)
@@ -59,25 +60,28 @@ async def refine(request: FeedbackRequest) -> FeedbackResponse:
         raise HTTPException(422, "Duplicate or ineligible place ID.")
     # Fail before spending a provider call if accepted results cannot be signed.
     ensure_signing_configured()
-    previous = read_context(request, pool, allow_expired=True)
-    context = [{"place": by_id[i].name, "category": by_id[i].category or "Other", "vote": vote}
-               for i, vote in votes.items()]
-    weights = await interpret(context) if context else {}
-    previous_order = (rank_candidates(pool, previous.votes, previous.weights, previous.liked_positions)
-                      if previous else pool)
-    base_positions = {p.id: n for n, p in enumerate(previous_order)}
-    # Keep existing liked anchors across viewports. New likes use global positions,
-    # never viewport-local ranks; previously excluded places use their catalog position.
-    positions = {i: (previous.liked_positions[i] if previous and i in previous.liked_positions
-                     else base_positions.get(i, next(n for n, p in enumerate(pool) if p.id == i)))
-                 for i, vote in votes.items() if vote == "like"}
-    accepted = AcceptedContext(session_id=request.session_id, tripworld_region_id=request.tripworld_region_id,
-                               visited_place_ids=sorted(set(request.visited_place_ids)), votes=votes,
-                               weights=weights, liked_positions=positions, expires_at=int(time.time()) + TOKEN_TTL)
-    ordered = rank_candidates(pool, votes, weights, positions)
-    visible = filter_viewport(ordered, request)[:10]
-    result = build_recommendations(visible, request.visited_place_ids)
-    ids = [p.id for p in visible]
+    weights = {}
+    if previous and votes == previous.votes:
+        weights = previous.weights
+    elif votes:
+        weights = await interpret([
+            {"place": by_id[i]["name"], "category": by_id[i]["category"] or "Other", "vote": vote}
+            for i, vote in votes.items()
+        ])
+
+    positions = {i: n for n, i in enumerate(by_id)}
+    if previous:
+        positions.update({i: n for n, i in enumerate(rank_candidates(pool, previous))})
+        positions.update(previous.liked_positions)
+    accepted = AcceptedContext(
+        version=2, source_version=pool.model_version, pool_digest=pool_digest(pool),
+        session_id=request.session_id, tripworld_region_id=request.tripworld_region_id,
+        visited_place_ids=sorted(set(request.visited_place_ids)), votes=votes, weights=weights,
+        liked_positions={i: positions[i] for i, vote in votes.items() if vote == "like"},
+        expires_at=int(time.time()) + TOKEN_TTL,
+    )
+    result = build_recommendations(pool, request, accepted)
+    ids = [p.id for p in result.results]
     return FeedbackResponse(**result.model_dump(), accepted_context=sign_context(accepted),
                             added_place_ids=[i for i in ids if i not in current],
                             removed_place_ids=[i for i in current if i not in ids],

@@ -36,12 +36,11 @@ For a single service, see the [frontend instructions](frontend/README.md) or [ba
 ### Try the local planner
 
 Destination search is ready from the bundled database. Past-place search requires
-the separate cleaned-POI database described in the backend setup. If the sample
-trip cannot load, choose **Start an empty trip** to browse destinations. The
-legacy sample trip resolves only when its sample POI IDs exist in the configured
-past-place catalog. Recommendations still use sample candidates and history IDs
-until the model-serving adapter is connected. Choose a row or pin to highlight a
-result; pan or zoom to narrow the list to places in view.
+the separate cleaned-POI database described in the backend setup. The example
+trip selects Kyoto and two real past places from that database. If it cannot
+load, choose **Start an empty trip** to browse destinations. Configure a matched
+serving bundle to enable recommendations. Choose a row or pin to highlight a
+result, and pan or zoom to narrow the list to places in view. [Serving setup](backend/README.md#model-serving)
 
 Set `NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN` in `frontend/.env.local` to use the
 Mapbox street and dark basemaps. Without a token the local map uses MapLibre
@@ -75,7 +74,7 @@ page after typing settles and pass the returned offset for each subsequent page.
 bounds. Example body:
 
 ```json
-{"tripworld_region_id":"Q35765","visited_place_ids":["a1-mamas","a1-golf"]}
+{"tripworld_region_id":"Q35765","visited_place_ids":["foursquare:4d52bfb4e02754813108b8b6","foursquare:4b7ffcd1f964a520e94830e3"]}
 ```
 
 Kyoto searches return `Q35765`, the canonical Osaka (Keihanshin) region, with
@@ -83,12 +82,11 @@ Kyoto searches return `Q35765`, the canonical Osaka (Keihanshin) region, with
 The picker shows that broader recommendation area. Canonical and alias searches
 return the same real region ID.
 
-Recommendations remain a sample service: Kyoto/Osaka (`Q35765`) and London
-(`Q84`) return up to ten deterministic fixtures with model version `stub-v1`.
-Other valid destinations return 503 with an availability message until model
-integration is ready; unknown destination IDs return 422. No real model inference
-is introduced by the destination-catalog integration. For viewport searches, add a `bounds` object with numeric `west`,
-`south`, `east`, and `north` fields. Bounds narrow the selected destination.
+Recommendations return up to ten places and the active scoring source's
+`model_version`. The request needs at least one known POI ID. Unknown IDs return
+422. A missing model bundle or a known destination without model coverage returns
+503. For viewport searches, add a `bounds` object with numeric `west`, `south`,
+`east`, and `north` fields. Bounds narrow the selected destination.
 
 `POST /agent/feedback` handles explicit Generate/Update itinerary actions.
 Browsing reuses accepted feedback without calling Gemini; see the
