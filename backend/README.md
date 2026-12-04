@@ -256,5 +256,11 @@ Deploy code with version-2 bundle support before selecting this archive. Remove
 obsolete laptop-specific model/Gold/hybrid/catalog overrides so installed paths
 are discovered. The bundle is about 1.10 GB compressed / 1.31 GB expanded; it
 contains frozen model/POI assets and upstream notices, without raw training trips,
-API keys or chat-LLM weights. The free 512 MiB plan is not a validated capacity
-for this model; do not change the health check to conceal an inference failure.
+API keys or chat-LLM weights. A clean Linux x86_64 / Python 3.12 / CPU-PyTorch verification returned `/ready`
+200 and reproduced all ten ranked IDs for Kyoto/Osaka, Berlin and New York. The
+process peaked at **3069.9 MiB RSS** while installing/loading/probing this release;
+that is a measured verification peak, not a steady-state benchmark. Record:
+`artifacts/hybrid-longtail-v2.linux-verification.json`. Account for this memory
+requirement before deploying; the existing free 512 MiB configuration cannot
+meet that measured peak. No paid plan is selected automatically. Keep `/ready`
+as the health check.

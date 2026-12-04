@@ -1,0 +1,16 @@
+{
+  "platform": "Linux x86_64 / Python 3.12 / CPU PyTorch",
+  "ready": {
+    "status": "ready",
+    "model_version": "lgbm_hybrid_longtail_v2",
+    "retrieval_version": "hybrid-two-tower-rrf-local-v2",
+    "supported_destinations": 1165,
+    "popularity_penalty_beta": 0.3
+  },
+  "matched_real_requests": 3,
+  "archive_sha256": "a1ef65394e04c0feab3033903337d6ee873e76bb318b72ac4b6f69988518c3fd",
+  "peak_rss_mib": 3069.9,
+  "elapsed_s": 94.21,
+  "http_ready": 200,
+  "matching_place_catalog": true
+}
