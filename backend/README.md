@@ -64,6 +64,7 @@ These are deployment settings, not Gemini credentials. The archive is downloaded
 verified, safely staged, and selected atomically under `data/model-serving/current`.
 A matching cached release works offline. An invalid archive preserves the prior
 release. Downloads do not train or silently replace a model with sample scores.
+Both the compressed download and total extracted files are limited to 2 GiB.
 
 Package an existing, trusted run using its matching feature snapshot:
 

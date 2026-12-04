@@ -73,6 +73,23 @@ def test_modified_cached_model_is_rejected(tmp_path):
         download(payload, tmp_path)
 
 
+@pytest.mark.parametrize("expanded", [False, True])
+def test_size_limits_preserve_previous_release(tmp_path, expanded):
+    current = download(archive(FILES), tmp_path)
+    previous = current.resolve()
+    files = list(FILES)
+    files[1] = ("run/ranker.joblib", b"x" * 4096)
+    payload = archive(files)
+    # A compressed payload can pass download validation but exceed extraction limits.
+    limit = len(payload) if expanded else len(payload) - 1
+    message = "Expanded model archive exceeds" if expanded else "download limit"
+    with patch("backend.install_model_bundle.MAX_BYTES", limit):
+        with pytest.raises(ValueError, match=message):
+            download(payload, tmp_path)
+    assert current.resolve() == previous
+    assert not list(tmp_path.glob("model-install-*"))
+
+
 def test_invalid_configuration_is_rejected_before_download(tmp_path):
     with pytest.raises(ValueError, match="HTTPS URL"):
         install("http://release.example/model", "0" * 64, tmp_path)
