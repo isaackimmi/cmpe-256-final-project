@@ -31,26 +31,6 @@ class DraftPlan(BaseModel):
     stops: list[DraftStop] = Field(min_length=1, max_length=10)
 
 
-def gemini_plan_schema(eligible: set[str]) -> dict:
-    # Use the same native Gemini schema format as the working feedback endpoint.
-    # Pydantic's $defs/$ref and string constraints stay in server-side validation.
-    return {
-        "type": "OBJECT", "required": ["title", "message", "stops"],
-        "properties": {
-            "title": {"type": "STRING"}, "message": {"type": "STRING"},
-            "stops": {"type": "ARRAY", "minItems": 1, "maxItems": 10, "items": {
-                "type": "OBJECT", "required": ["place_id", "day", "period", "description"],
-                "properties": {
-                    "place_id": {"type": "STRING", "enum": sorted(eligible)},
-                    "day": {"type": "INTEGER", "minimum": 1, "maximum": 7},
-                    "period": {"type": "STRING", "enum": ["Morning", "Afternoon", "Evening"]},
-                    "description": {"type": "STRING"},
-                },
-            }},
-        },
-    }
-
-
 async def plan_with_llm(prompt: str, eligible: set[str]) -> DraftPlan:
     """Chat has a separate, generous budget; the vote-only API stays unchanged."""
     provider = os.getenv("AGENT_LLM_PROVIDER", "gemini")
@@ -61,7 +41,7 @@ async def plan_with_llm(prompt: str, eligible: set[str]) -> DraftPlan:
     except ValueError:
         raise HTTPException(503, "AGENT_CHAT_TIMEOUT_S must be between 0 and 240 seconds.") from None
     schema = DraftPlan.model_json_schema()
-    # Grounding is enforced in the decoding schema and checked again below.
+    # The format is supplied to each provider; grounding is checked below.
     schema["$defs"]["DraftStop"]["properties"]["place_id"]["enum"] = sorted(eligible)
     if provider == "openai_compatible":
         base, model = os.getenv("AGENT_LLM_BASE_URL"), os.getenv("AGENT_LLM_MODEL")
@@ -83,8 +63,10 @@ async def plan_with_llm(prompt: str, eligible: set[str]) -> DraftPlan:
         model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
         request = dict(url=f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                        headers={"x-goog-api-key": key},
-                       json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {
-                           "responseMimeType": "application/json", "responseSchema": gemini_plan_schema(eligible)}})
+                       json={"contents": [{"parts": [{"text": (
+                           prompt + "\nReturn exactly one JSON object matching this format. "
+                           "Do not add markdown or extra fields. JSON Schema:\n" + json.dumps(schema)
+                       )}]}], "generationConfig": {"responseMimeType": "application/json"}})
         def extract(data):
             return data["candidates"][0]["content"]["parts"][-1]["text"]
     else:

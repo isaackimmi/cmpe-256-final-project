@@ -138,14 +138,12 @@ def test_gemini_chat_shape(configured, monkeypatch):
     provider = AsyncMock(return_value=reply)
     with patch("backend.services.chat.httpx.AsyncClient.post", provider):
         assert asyncio.run(plan_with_llm("prompt", {"demo-market", "demo-garden"})).title == "A relaxed day"
-    config = provider.await_args.kwargs["json"]["generationConfig"]
-    assert "responseJsonSchema" not in config
-    schema = config["responseSchema"]
-    stop = schema["properties"]["stops"]["items"]
-    assert stop["properties"]["place_id"]["enum"] == ["demo-garden", "demo-market"]
-    assert stop["properties"]["period"]["enum"] == ["Morning", "Afternoon", "Evening"]
-    for unsupported in ('"$defs"', '"$ref"', '"pattern"', '"minLength"', '"maxLength"', '"additionalProperties"'):
-        assert unsupported not in json.dumps(schema)
+    body = provider.await_args.kwargs["json"]
+    assert body["generationConfig"] == {"responseMimeType": "application/json"}
+    prompt = body["contents"][0]["parts"][0]["text"]
+    schema = json.loads(prompt.split("JSON Schema:\n", 1)[1])
+    assert schema["$defs"]["DraftStop"]["properties"]["place_id"]["enum"] == ["demo-garden", "demo-market"]
+    assert schema["properties"]["message"]["maxLength"] == 240
 
 
 @pytest.mark.parametrize("body,reason", [
