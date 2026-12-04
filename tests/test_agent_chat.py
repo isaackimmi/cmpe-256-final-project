@@ -135,6 +135,28 @@ def test_gemini_chat_shape(configured, monkeypatch):
     assert "responseJsonSchema" in provider.await_args.kwargs["json"]["generationConfig"]
 
 
+@pytest.mark.parametrize("upstream,expected,reason", [
+    (400, 503, "structured-output"), (401, 503, "API key"),
+    (403, 503, "permissions"), (404, 503, "not found"),
+    (429, 429, "quota"), (503, 503, "temporarily unavailable"),
+])
+def test_provider_http_errors_explain_recovery_without_leaking_secrets(
+    upstream, expected, reason, configured, caplog
+):
+    reply = httpx.Response(upstream,
+        request=httpx.Request("POST", "https://provider.test/?key=secret-key"),
+        json={"error": {"message": "secret-key private-prompt"}})
+    with patch("backend.services.chat.httpx.AsyncClient.post", AsyncMock(return_value=reply)):
+        with pytest.raises(HTTPException) as error:
+            asyncio.run(plan_with_llm("private-prompt", {"demo-market"}))
+    assert error.value.status_code == expected
+    assert reason in error.value.detail
+    assert f"HTTP {upstream}" in error.value.detail
+    assert "HTTP=" + str(upstream) in caplog.text
+    for secret in ("secret-key", "private-prompt"):
+        assert secret not in error.value.detail + caplog.text
+
+
 def test_exhausted_pool_returns_explanation_without_provider(configured):
     votes = [{"place_id": p.place["id"], "vote": "dislike"} for p in FakeAdapter().score(payload()).candidates]
     provider = AsyncMock()

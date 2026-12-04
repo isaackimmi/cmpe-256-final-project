@@ -13,6 +13,7 @@ from starlette.concurrency import run_in_threadpool
 from ..schemas.agent import ChatRequest, ChatResponse, PlanStop
 from .accepted_context import AcceptedContext, TOKEN_TTL, ensure_signing_configured, pool_digest, sign_context
 from .recommendations import RecommendationService, rank_candidates
+from .provider_errors import provider_error
 
 
 class DraftStop(BaseModel):
@@ -82,8 +83,10 @@ async def plan_with_llm(prompt: str, eligible: set[str]) -> DraftPlan:
         return draft
     except (TimeoutError, httpx.TimeoutException):
         raise HTTPException(504, "Your planner took too long. Your previous plan is saved; please retry.") from None
+    except httpx.HTTPStatusError as error:
+        raise provider_error(error, model) from None
     except httpx.HTTPError:
-        raise HTTPException(503, f"{model} is unavailable. Your previous plan is saved; please retry.") from None
+        raise HTTPException(503, f"Could not connect to {model}. Check backend network access. Your previous plan is saved; please retry.") from None
     except (KeyError, IndexError, TypeError, ValueError):
         raise HTTPException(502, f"{model} returned an invalid plan. Your previous plan is saved; please retry.") from None
 
