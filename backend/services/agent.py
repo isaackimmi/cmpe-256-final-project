@@ -11,6 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from ..schemas.agent import FeedbackRequest, FeedbackResponse
 from .accepted_context import AcceptedContext, TOKEN_TTL, ensure_signing_configured, pool_digest, sign_context
 from .recommendations import RecommendationService, build_recommendations, rank_candidates
+from .provider_errors import provider_error
 
 
 class Adjustment(BaseModel):
@@ -88,6 +89,8 @@ async def interpret(votes: list[dict]) -> dict[str, float]:
             return weights
     except (TimeoutError, httpx.TimeoutException):
         raise HTTPException(504, "Feedback timed out. Please retry.") from None
+    except httpx.HTTPStatusError as error:
+        raise provider_error(error, name) from None
     except httpx.HTTPError:
         raise HTTPException(503, f"{name} is unavailable. Please retry.") from None
     except (KeyError, IndexError, TypeError, ValueError):

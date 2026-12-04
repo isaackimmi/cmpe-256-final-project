@@ -13,6 +13,7 @@ from starlette.concurrency import run_in_threadpool
 from ..schemas.agent import ChatRequest, ChatResponse, PlanStop
 from .accepted_context import AcceptedContext, TOKEN_TTL, ensure_signing_configured, pool_digest, sign_context
 from .recommendations import RecommendationService, rank_candidates
+from .provider_errors import provider_error
 
 
 class DraftStop(BaseModel):
@@ -40,7 +41,7 @@ async def plan_with_llm(prompt: str, eligible: set[str]) -> DraftPlan:
     except ValueError:
         raise HTTPException(503, "AGENT_CHAT_TIMEOUT_S must be between 0 and 240 seconds.") from None
     schema = DraftPlan.model_json_schema()
-    # Grounding is enforced in the decoding schema and checked again below.
+    # The format is supplied to each provider; grounding is checked below.
     schema["$defs"]["DraftStop"]["properties"]["place_id"]["enum"] = sorted(eligible)
     if provider == "openai_compatible":
         base, model = os.getenv("AGENT_LLM_BASE_URL"), os.getenv("AGENT_LLM_MODEL")
@@ -62,8 +63,10 @@ async def plan_with_llm(prompt: str, eligible: set[str]) -> DraftPlan:
         model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
         request = dict(url=f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                        headers={"x-goog-api-key": key},
-                       json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {
-                           "responseMimeType": "application/json", "responseJsonSchema": schema}})
+                       json={"contents": [{"parts": [{"text": (
+                           prompt + "\nReturn exactly one JSON object matching this format. "
+                           "Do not add markdown or extra fields. JSON Schema:\n" + json.dumps(schema)
+                       )}]}], "generationConfig": {"responseMimeType": "application/json"}})
         def extract(data):
             return data["candidates"][0]["content"]["parts"][-1]["text"]
     else:
@@ -82,8 +85,10 @@ async def plan_with_llm(prompt: str, eligible: set[str]) -> DraftPlan:
         return draft
     except (TimeoutError, httpx.TimeoutException):
         raise HTTPException(504, "Your planner took too long. Your previous plan is saved; please retry.") from None
+    except httpx.HTTPStatusError as error:
+        raise provider_error(error, model) from None
     except httpx.HTTPError:
-        raise HTTPException(503, f"{model} is unavailable. Your previous plan is saved; please retry.") from None
+        raise HTTPException(503, f"Could not connect to {model}. Check backend network access. Your previous plan is saved; please retry.") from None
     except (KeyError, IndexError, TypeError, ValueError):
         raise HTTPException(502, f"{model} returned an invalid plan. Your previous plan is saved; please retry.") from None
 

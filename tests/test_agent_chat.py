@@ -82,8 +82,14 @@ def test_revision_excludes_dislike_preserves_favorite_and_changes_plan(configure
                                      {**draft(), "stops": [{**draft()["stops"][0], "description": "x" * 321}]},
                                      {**draft(), "stops": [{**draft()["stops"][0], "day": 8}]},
                                      {**draft(), "stops": list(reversed(draft()["stops"]))}])
-def test_invalid_plans_rejected(data, configured):
-    with mocked_model_client() as client, patch("backend.services.chat.httpx.AsyncClient.post", AsyncMock(return_value=response(data))):
+@pytest.mark.parametrize("provider_kind", ["openai_compatible", "gemini"])
+def test_invalid_plans_rejected(data, configured, provider_kind, monkeypatch):
+    monkeypatch.setenv("AGENT_LLM_PROVIDER", provider_kind)
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    reply = response(data) if provider_kind == "openai_compatible" else httpx.Response(
+        200, request=httpx.Request("POST", "https://gemini.test"),
+        json={"candidates": [{"content": {"parts": [{"text": json.dumps(data)}]}}]})
+    with mocked_model_client() as client, patch("backend.services.chat.httpx.AsyncClient.post", AsyncMock(return_value=reply)):
         assert client.post("/agent/chat", json=payload()).status_code == 502
 
 
@@ -132,7 +138,51 @@ def test_gemini_chat_shape(configured, monkeypatch):
     provider = AsyncMock(return_value=reply)
     with patch("backend.services.chat.httpx.AsyncClient.post", provider):
         assert asyncio.run(plan_with_llm("prompt", {"demo-market", "demo-garden"})).title == "A relaxed day"
-    assert "responseJsonSchema" in provider.await_args.kwargs["json"]["generationConfig"]
+    body = provider.await_args.kwargs["json"]
+    assert body["generationConfig"] == {"responseMimeType": "application/json"}
+    prompt = body["contents"][0]["parts"][0]["text"]
+    schema = json.loads(prompt.split("JSON Schema:\n", 1)[1])
+    assert schema["$defs"]["DraftStop"]["properties"]["place_id"]["enum"] == ["demo-garden", "demo-market"]
+    assert schema["properties"]["message"]["maxLength"] == 240
+
+
+@pytest.mark.parametrize("body,reason", [
+    ({"error": {"details": [{"reason": "API_KEY_INVALID"}], "message": "private"}}, "API_KEY_INVALID"),
+    ({"error": {"message": "API key not valid. private"}}, "API_KEY_INVALID"),
+    ({"error": {"message": "response schema invalid: private"}}, "schema compatibility"),
+    ({"error": {"message": "private", "details": None}}, "structured-output support"),
+    ({"error": "private"}, "structured-output support"),
+    ([], "structured-output support"),
+])
+def test_google_400_identifies_safe_reason(body, reason, configured):
+    reply = httpx.Response(400, request=httpx.Request("POST", "https://provider.test"), json=body)
+    with patch("backend.services.chat.httpx.AsyncClient.post", AsyncMock(return_value=reply)):
+        with pytest.raises(HTTPException) as error:
+            asyncio.run(plan_with_llm("prompt", {"demo-market"}))
+    assert reason in error.value.detail
+    assert "private" not in error.value.detail
+
+
+@pytest.mark.parametrize("upstream,expected,reason", [
+    (400, 503, "structured-output"), (401, 503, "API key"),
+    (403, 503, "permissions"), (404, 503, "not found"),
+    (429, 429, "quota"), (503, 503, "temporarily unavailable"),
+])
+def test_provider_http_errors_explain_recovery_without_leaking_secrets(
+    upstream, expected, reason, configured, caplog
+):
+    reply = httpx.Response(upstream,
+        request=httpx.Request("POST", "https://provider.test/?key=secret-key"),
+        json={"error": {"message": "secret-key private-prompt"}})
+    with patch("backend.services.chat.httpx.AsyncClient.post", AsyncMock(return_value=reply)):
+        with pytest.raises(HTTPException) as error:
+            asyncio.run(plan_with_llm("private-prompt", {"demo-market"}))
+    assert error.value.status_code == expected
+    assert reason in error.value.detail
+    assert f"HTTP {upstream}" in error.value.detail
+    assert "HTTP=" + str(upstream) in caplog.text
+    for secret in ("secret-key", "private-prompt"):
+        assert secret not in error.value.detail + caplog.text
 
 
 def test_exhausted_pool_returns_explanation_without_provider(configured):

@@ -232,6 +232,11 @@ browsing can reuse the plan. See the [chat contract](../docs/BACKEND_RECOMMENDAT
 
 It uses the same provider variables above, with a separate generous timeout:
 
+Gemini chat uses JSON mode with the response format described in its prompt,
+avoiding provider-side schema compilation failures. The backend validates the
+complete response, eligible place IDs, chronological order, and favorites before
+accepting or signing a plan. OpenAI-compatible chat keeps its schema output mode.
+
 ```sh
 export AGENT_CHAT_TIMEOUT_S=180  # default; allowed range: >0 through 240
 ```
