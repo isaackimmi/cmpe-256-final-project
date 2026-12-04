@@ -21,7 +21,7 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1] / "data" / "model-serving"
 ACTIVE = ROOT / "current"
-MAX_BYTES = 1536 * 1024 * 1024
+MAX_BYTES = 2 * 1024 * 1024 * 1024
 MAX_EXPANDED_BYTES = 2 * 1024 * 1024 * 1024
 DESCRIPTOR = "model-bundle.json"
 REQUIRED = {"run/manifest.json", "run/ranker.joblib", "gold/pois_clean.parquet"}
@@ -108,7 +108,7 @@ def install(url: str, checksum: str, root: Path = ROOT) -> Path:
                 while chunk := response.read(1024 * 1024):
                     size += len(chunk)
                     if size > MAX_BYTES:
-                        raise ValueError("Model archive exceeds the 1536 MiB download limit.")
+                        raise ValueError(f"Model archive exceeds the {MAX_BYTES // (1024 * 1024)} MiB download limit.")
                     output.write(chunk)
             if digest(archive) != checksum:
                 raise ValueError("Model archive SHA-256 mismatch.")
@@ -124,7 +124,7 @@ def install(url: str, checksum: str, root: Path = ROOT) -> Path:
                         raise ValueError("Model archive contains an unexpected, duplicate, or unsafe member.")
                     expanded += member.size
                     if expanded > MAX_EXPANDED_BYTES:
-                        raise ValueError("Expanded model archive exceeds 2048 MiB.")
+                        raise ValueError(f"Expanded model archive exceeds {MAX_EXPANDED_BYTES // (1024 * 1024)} MiB.")
                     target = payload / name
                     target.parent.mkdir(parents=True, exist_ok=True)
                     checksummer = hashlib.sha256()

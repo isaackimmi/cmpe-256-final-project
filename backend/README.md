@@ -67,6 +67,7 @@ These are deployment settings, not Gemini credentials. The archive is downloaded
 verified, safely staged, and selected atomically under `data/model-serving/current`.
 A matching cached release works offline. An invalid archive preserves the prior
 release. Downloads do not train or silently replace a model with sample scores.
+Both the compressed download and total extracted files are limited to 2 GiB.
 
 Package an existing, trusted run using its matching feature snapshot:
 
@@ -128,7 +129,7 @@ Installing `places.sqlite` alone cannot satisfy readiness. Keep `/ready` as the
 health check; switching to `/health` would conceal missing recommendation models.
 
 The Render build installs CPU PyTorch for hybrid inference. The model installer
-accepts up to 1536 MiB compressed / 2048 MiB expanded, rejects unexpected members,
+accepts up to 2048 MiB compressed / 2048 MiB expanded, rejects unexpected members,
 links, duplicate paths, wrong checksums and incomplete/mixed-fold bundles, and
 atomically selects a validated release. The catalog installer reuses the matching
 model-provided database instead of downloading an incompatible older snapshot.
