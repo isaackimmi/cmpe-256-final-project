@@ -67,3 +67,19 @@ def test_custom_database_is_never_overwritten(release, monkeypatch):
     with patch("backend.install_place_catalog.urlopen", side_effect=AssertionError("Unexpected download")):
         assert install(manifest) == target
     assert target.read_bytes() == b"operator managed"
+
+
+def test_hybrid_catalog_is_selected_without_downloading_the_older_catalog(tmp_path, monkeypatch):
+    import backend.place_catalog as places
+    active = tmp_path / "active"
+    bundled = active / "catalogs/places.sqlite"
+    bundled.parent.mkdir(parents=True)
+    bundled.write_bytes(b"already validated by model installer")
+    monkeypatch.setattr("backend.install_place_catalog.ACTIVE", active)
+    monkeypatch.setattr(places, "ACTIVE", active)
+    monkeypatch.delenv("TRIPWORLD_PLACES_DB", raising=False)
+    with patch("backend.install_place_catalog.urlopen", side_effect=AssertionError("Unexpected catalog download")):
+        assert install() == bundled
+    assert places.database_path() == bundled
+    monkeypatch.setenv("TRIPWORLD_PLACES_DB", str(tmp_path / "operator.sqlite"))
+    assert places.database_path() == tmp_path / "operator.sqlite"

@@ -54,8 +54,11 @@ feedback inference unchanged. For a hybrid bundle, additionally configure
 Use `/home-regions/search` for home IDs: it preserves destination aliases and
 adds model POI regions that are not travel destinations. With no loaded model,
 the endpoint still serves the bundled destination catalog.
-The four-file automatic deployment package below covers the popularity path;
-the hybrid local run uses its additional embedding/checkpoint files directly.
+Version-2 deployment bundles support the hybrid path, including the exact frozen
+Two-Tower checkpoint, normalized embeddings, ID map, long-tail settings and
+matching place-search catalog. Older four-file popularity releases still install.
+When using an installed bundle, hybrid and place-catalog paths are discovered
+automatically; no absolute laptop paths belong in Render's environment.
 
 The Render build requires a versioned model archive before startup; local setup
 keeps model installation optional so catalog-only development remains available. Set **both** `TRIPWORLD_MODEL_BUNDLE_URL` (an HTTPS download URL) and
@@ -72,9 +75,24 @@ python -m backend.package_model_bundle --run-dir /path/to/run \
   --gold-dir /path/to/gold --output /path/to/model-bundle.tar.gz
 ```
 
-The archive includes `run/manifest.json`, `run/ranker.joblib`,
-`gold/pois_clean.parquet`, and one `gold/feat_poi_stats_foldN.parquet`. Upload it
-to a versioned release, then configure its URL and the printed SHA-256 in Render.
+For the current hybrid model, also pass its frozen retrieval manifest and matching
+place-search database:
+
+```sh
+python -m backend.package_model_bundle --run-dir /path/to/runs/new_v2b \
+  --gold-dir /path/to/gold_v2 \
+  --hybrid-manifest /path/to/serving_v2/hybrid.manifest.json \
+  --places-db /path/to/serving_v2/places.sqlite \
+  --output /path/to/tripworld-hybrid-v2.tar.gz
+```
+
+The packager verifies model/feature hashes, exercises inference, and checks that
+place search matches the Gold snapshot. It preserves learned weights and the
+optional `rerank.json`, relocates only retrieval-manifest asset references, and
+includes upstream provenance. The archive contains a versioned `model-bundle.json`
+with a complete file inventory. The `.sha256` and `.manifest.json` sidecars describe
+the exact release. Upload these to a versioned release and configure the archive
+URL and SHA-256 in Render. No training tables or raw user trips are needed.
 An approved production artifact is still required; local diagnostic artifacts do
 not establish prediction-time model quality.
 
@@ -109,10 +127,13 @@ then require `/ready` to return HTTP 200 and the expected real model version.
 Installing `places.sqlite` alone cannot satisfy readiness. Keep `/ready` as the
 health check; switching to `/health` would conceal missing recommendation models.
 
-The local hybrid Two-Tower bundle is a different format and needs additional
-embeddings, checkpoint, PyTorch and explicit hybrid paths. Do not upload that
-archive to the four-file installer or silently substitute a popularity model.
-The deployment owner must select and host a compatible, approved release.
+The Render build installs CPU PyTorch for hybrid inference. The model installer
+accepts up to 1536 MiB compressed / 2048 MiB expanded, rejects unexpected members,
+links, duplicate paths, wrong checksums and incomplete/mixed-fold bundles, and
+atomically selects a validated release. The catalog installer reuses the matching
+model-provided database instead of downloading an incompatible older snapshot.
+Use `package_model_bundle` for deployment: the older `package_hybrid_bundle` local
+handoff archive has a different top-level layout.
 
 The earlier audit measured a 1.3 GiB startup peak, exceeding Render's free 512 MiB
 plan. The loader now retains compact Arrow strings and avoids a duplicate POI-ID
@@ -224,3 +245,22 @@ produced a six-stop/two-day plan in 39.82 seconds and a revision in 31.11 second
 The revision retained the liked stop, excluded the disliked one, added two new
 places, and both signed plans reproduced their results through `/recommendations`.
 These are two smoke requests, not a quality benchmark.
+
+
+## Frozen hybrid release
+
+`artifacts/hybrid-longtail-v2.release.json` records the versioned download URL and
+archive SHA-256 for `lgbm_hybrid_longtail_v2`. Set its `url` and `sha256` as
+`TRIPWORLD_MODEL_BUNDLE_URL` and `TRIPWORLD_MODEL_BUNDLE_SHA256` in Render.
+Deploy code with version-2 bundle support before selecting this archive. Remove
+obsolete laptop-specific model/Gold/hybrid/catalog overrides so installed paths
+are discovered. The bundle is about 1.10 GB compressed / 1.31 GB expanded; it
+contains frozen model/POI assets and upstream notices, without raw training trips,
+API keys or chat-LLM weights. A clean Linux x86_64 / Python 3.12 / CPU-PyTorch verification returned `/ready`
+200 and reproduced all ten ranked IDs for Kyoto/Osaka, Berlin and New York. The
+process peaked at **3069.9 MiB RSS** while installing/loading/probing this release;
+that is a measured verification peak, not a steady-state benchmark. Record:
+`artifacts/hybrid-longtail-v2.linux-verification.json`. Account for this memory
+requirement before deploying; the existing free 512 MiB configuration cannot
+meet that measured peak. No paid plan is selected automatically. Keep `/ready`
+as the health check.

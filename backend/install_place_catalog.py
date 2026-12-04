@@ -16,6 +16,7 @@ from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 
 from .place_catalog import DEFAULT_DATABASE
+from .install_model_bundle import ACTIVE
 
 MANIFEST = Path(__file__).parent / "artifacts" / "places.manifest.json"
 
@@ -29,6 +30,10 @@ def sha256(path: Path) -> str:
 
 
 def install(manifest_path: Path = MANIFEST, output: Path | None = None) -> Path:
+    bundled = ACTIVE / "catalogs/places.sqlite"
+    if output is None and not os.getenv("TRIPWORLD_PLACES_DB") and bundled.is_file():
+        print(f"Using the installed model's matching place catalog: {bundled}")
+        return bundled.resolve()
     metadata = json.loads(manifest_path.read_text())
     custom = os.environ.get("TRIPWORLD_PLACES_DB") if output is None else None
     target = (output or (Path(custom) if custom else DEFAULT_DATABASE)).resolve()

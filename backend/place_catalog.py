@@ -12,6 +12,7 @@ import sqlite3
 from tempfile import TemporaryDirectory
 import unicodedata
 
+from .install_model_bundle import ACTIVE
 from .models import Place
 from .schemas.search import SearchPage, SearchParams
 
@@ -53,7 +54,8 @@ def normalize(text: str) -> str:
 
 
 def database_path() -> Path:
-    return Path(os.environ.get("TRIPWORLD_PLACES_DB") or DEFAULT_DATABASE).resolve()
+    bundled = ACTIVE / "catalogs/places.sqlite"
+    return Path(os.environ.get("TRIPWORLD_PLACES_DB") or (bundled if bundled.is_file() else DEFAULT_DATABASE)).resolve()
 
 
 def search(params: SearchParams) -> SearchPage[Place]:

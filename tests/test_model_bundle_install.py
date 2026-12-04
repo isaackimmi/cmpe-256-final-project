@@ -97,3 +97,72 @@ def test_required_install_uses_configured_release(monkeypatch):
     with patch("backend.install_model_bundle.install") as installer:
         main(required=True)
     installer.assert_called_once_with("https://release.example/model.tar.gz", "a" * 64)
+
+
+def hybrid_files(*, wrong_path=False):
+    files = dict(FILES)
+    files["run/manifest.json"] = json.dumps({"model_version": "hybrid-test", "training": {"retrieval_mode": "hybrid"},
+                                           "evaluation": {"fold": 0}}).encode()
+    files.update({"hybrid/two_tower_fold0.pt": b"trusted checkpoint", "gold/poi_embeddings.npy": b"vectors",
+                  "gold/poi_embedding_ids.parquet": b"ids", "catalogs/places.sqlite": b"matching search db",
+                  "provenance/tripworld_provenance.zip": b"upstream notices", "run/rerank.json": b'{"beta":0.3}'})
+    manifest = {"files": {role: {"file": path, "sha256": hashlib.sha256(files[name]).hexdigest()}
+                         for role, path, name in [
+                             ("checkpoint", "two_tower_fold0.pt", "hybrid/two_tower_fold0.pt"),
+                             ("embeddings", "../gold/poi_embeddings.npy", "gold/poi_embeddings.npy"),
+                             ("embedding_ids", "../gold/poi_embedding_ids.parquet", "gold/poi_embedding_ids.parquet")]}}
+    if wrong_path:
+        manifest["files"]["checkpoint"]["file"] = "../../outside.pt"
+    files["hybrid/hybrid.manifest.json"] = json.dumps(manifest).encode()
+    descriptor = {"format_version": 2, "retrieval_mode": "hybrid", "fold": 0, "model_version": "hybrid-test",
+                  "files": {name: hashlib.sha256(value).hexdigest() for name, value in files.items()}}
+    files["model-bundle.json"] = json.dumps(descriptor).encode()
+    return files
+
+
+def test_hybrid_install_preserves_all_assets_and_offline_cache(tmp_path):
+    files = hybrid_files()
+    payload = archive(list(files.items()))
+    target = download(payload, tmp_path)
+    assert (target / "run/rerank.json").read_bytes() == files["run/rerank.json"]
+    assert (target / "hybrid/two_tower_fold0.pt").read_bytes() == files["hybrid/two_tower_fold0.pt"]
+    assert (target / "catalogs/places.sqlite").read_bytes() == files["catalogs/places.sqlite"]
+    with patch("backend.install_model_bundle.urlopen", side_effect=AssertionError("Unexpected network")):
+        install("https://release.example/model.tar.gz", hashlib.sha256(payload).hexdigest(), tmp_path)
+
+
+@pytest.mark.parametrize("failure", ["missing_checkpoint", "extra_fold", "bad_hash", "escape_reference", "wrong_mode", "wrong_version"])
+def test_invalid_hybrid_bundle_cannot_replace_previous_release(tmp_path, failure):
+    current = download(archive(FILES), tmp_path)
+    previous = current.resolve()
+    files = hybrid_files(wrong_path=failure == "escape_reference")
+    descriptor = json.loads(files["model-bundle.json"])
+    if failure == "missing_checkpoint":
+        del files["hybrid/two_tower_fold0.pt"]
+    elif failure == "extra_fold":
+        files["gold/feat_poi_stats_fold1.parquet"] = b"foreign fold"
+        descriptor["files"]["gold/feat_poi_stats_fold1.parquet"] = hashlib.sha256(b"foreign fold").hexdigest()
+    elif failure == "bad_hash":
+        descriptor["files"]["gold/poi_embeddings.npy"] = "0" * 64
+    elif failure == "wrong_mode":
+        descriptor["retrieval_mode"] = "popularity"
+    elif failure == "wrong_version":
+        descriptor["model_version"] = "another-model"
+    files["model-bundle.json"] = json.dumps(descriptor).encode()
+    with pytest.raises(ValueError):
+        download(archive(list(files.items())), tmp_path)
+    assert current.resolve() == previous
+    assert not list(tmp_path.glob("model-install-*"))
+
+
+def test_size_limits_are_enforced_without_changing_the_active_release(tmp_path, monkeypatch):
+    current = download(archive(FILES), tmp_path)
+    previous = current.resolve()
+    monkeypatch.setattr("backend.install_model_bundle.MAX_EXPANDED_BYTES", 1)
+    with pytest.raises(ValueError, match="Expanded"):
+        download(archive(list(hybrid_files().items())), tmp_path)
+    assert current.resolve() == previous
+    monkeypatch.setattr("backend.install_model_bundle.MAX_BYTES", 1)
+    with pytest.raises(ValueError, match="download limit"):
+        download(archive(list(hybrid_files().items())), tmp_path)
+    assert current.resolve() == previous
