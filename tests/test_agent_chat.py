@@ -82,8 +82,14 @@ def test_revision_excludes_dislike_preserves_favorite_and_changes_plan(configure
                                      {**draft(), "stops": [{**draft()["stops"][0], "description": "x" * 321}]},
                                      {**draft(), "stops": [{**draft()["stops"][0], "day": 8}]},
                                      {**draft(), "stops": list(reversed(draft()["stops"]))}])
-def test_invalid_plans_rejected(data, configured):
-    with mocked_model_client() as client, patch("backend.services.chat.httpx.AsyncClient.post", AsyncMock(return_value=response(data))):
+@pytest.mark.parametrize("provider_kind", ["openai_compatible", "gemini"])
+def test_invalid_plans_rejected(data, configured, provider_kind, monkeypatch):
+    monkeypatch.setenv("AGENT_LLM_PROVIDER", provider_kind)
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    reply = response(data) if provider_kind == "openai_compatible" else httpx.Response(
+        200, request=httpx.Request("POST", "https://gemini.test"),
+        json={"candidates": [{"content": {"parts": [{"text": json.dumps(data)}]}}]})
+    with mocked_model_client() as client, patch("backend.services.chat.httpx.AsyncClient.post", AsyncMock(return_value=reply)):
         assert client.post("/agent/chat", json=payload()).status_code == 502
 
 
@@ -132,7 +138,31 @@ def test_gemini_chat_shape(configured, monkeypatch):
     provider = AsyncMock(return_value=reply)
     with patch("backend.services.chat.httpx.AsyncClient.post", provider):
         assert asyncio.run(plan_with_llm("prompt", {"demo-market", "demo-garden"})).title == "A relaxed day"
-    assert "responseJsonSchema" in provider.await_args.kwargs["json"]["generationConfig"]
+    config = provider.await_args.kwargs["json"]["generationConfig"]
+    assert "responseJsonSchema" not in config
+    schema = config["responseSchema"]
+    stop = schema["properties"]["stops"]["items"]
+    assert stop["properties"]["place_id"]["enum"] == ["demo-garden", "demo-market"]
+    assert stop["properties"]["period"]["enum"] == ["Morning", "Afternoon", "Evening"]
+    for unsupported in ('"$defs"', '"$ref"', '"pattern"', '"minLength"', '"maxLength"', '"additionalProperties"'):
+        assert unsupported not in json.dumps(schema)
+
+
+@pytest.mark.parametrize("body,reason", [
+    ({"error": {"details": [{"reason": "API_KEY_INVALID"}], "message": "private"}}, "API_KEY_INVALID"),
+    ({"error": {"message": "API key not valid. private"}}, "API_KEY_INVALID"),
+    ({"error": {"message": "response schema invalid: private"}}, "schema compatibility"),
+    ({"error": {"message": "private", "details": None}}, "structured-output support"),
+    ({"error": "private"}, "structured-output support"),
+    ([], "structured-output support"),
+])
+def test_google_400_identifies_safe_reason(body, reason, configured):
+    reply = httpx.Response(400, request=httpx.Request("POST", "https://provider.test"), json=body)
+    with patch("backend.services.chat.httpx.AsyncClient.post", AsyncMock(return_value=reply)):
+        with pytest.raises(HTTPException) as error:
+            asyncio.run(plan_with_llm("prompt", {"demo-market"}))
+    assert reason in error.value.detail
+    assert "private" not in error.value.detail
 
 
 @pytest.mark.parametrize("upstream,expected,reason", [
