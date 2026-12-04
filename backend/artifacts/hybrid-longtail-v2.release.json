@@ -1,0 +1,13 @@
+{
+  "release_tag": "model-hybrid-longtail-v2-2026-12-03",
+  "url": "https://github.com/isaackimmi/cmpe-256-final-project/releases/download/model-hybrid-longtail-v2-2026-12-03/tripworld-hybrid-longtail-v2-2026-12-03.tar.gz",
+  "sha256": "a1ef65394e04c0feab3033903337d6ee873e76bb318b72ac4b6f69988518c3fd",
+  "compressed_bytes": 1104733067,
+  "expanded_bytes": 1314423506,
+  "model_version": "lgbm_hybrid_longtail_v2",
+  "retrieval_version": "hybrid-two-tower-rrf-local-v2",
+  "supported_destinations": 1165,
+  "popularity_penalty_beta": 0.3,
+  "format_version": 2,
+  "purpose": "Frozen research/class-demo recommender assets; no retraining or production-quality claim."
+}
