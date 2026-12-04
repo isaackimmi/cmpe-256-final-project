@@ -39,7 +39,10 @@ class RecommendationService:
     def from_environment(cls, canonical_regions: frozenset[str]) -> "RecommendationService":
         run_dir = os.getenv("TRIPWORLD_RANKER_RUN_DIR") or (str(ACTIVE / "run") if ACTIVE.is_dir() else None)
         gold_dir = os.getenv("TRIPWORLD_GOLD_DIR") or (str(ACTIVE / "gold") if ACTIVE.is_dir() else None)
-        hybrid_manifest = os.getenv("TRIPWORLD_HYBRID_MANIFEST")
+        installed_hybrid = ACTIVE / "hybrid/hybrid.manifest.json"
+        using_installed = not os.getenv("TRIPWORLD_RANKER_RUN_DIR") and not os.getenv("TRIPWORLD_GOLD_DIR")
+        hybrid_manifest = os.getenv("TRIPWORLD_HYBRID_MANIFEST") or (
+            str(installed_hybrid) if using_installed and installed_hybrid.is_file() else None)
         if not run_dir or not gold_dir:
             logger.warning("Recommendation models require TRIPWORLD_RANKER_RUN_DIR and TRIPWORLD_GOLD_DIR.")
             return cls(canonical_regions, None)

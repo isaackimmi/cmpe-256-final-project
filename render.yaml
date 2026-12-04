@@ -4,7 +4,7 @@ services:
     runtime: python
     plan: free
     rootDir: backend
-    buildCommand: pip install -r requirements.txt && cd .. && python -m backend.install_model_bundle --required && python -m backend.install_place_catalog
+    buildCommand: pip install -r requirements.txt && pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu && cd .. && python -m backend.install_model_bundle --required && python -m backend.install_place_catalog
     startCommand: uvicorn --app-dir .. backend.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /ready
     envVars:
